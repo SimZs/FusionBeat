@@ -2,7 +2,7 @@
 
 English · [Magyar](README.hu.md)
 
-![FusionBeat logo](docs/images/fusionbeat.png)
+<img width="998" height="624" alt="beat_logo_originsize" src="https://github.com/user-attachments/assets/7622f19c-3a90-4e0a-a94d-d80ed6fc79db" />
 
 FusionBeat turns an ESP32-S3 into a touchscreen internet radio. Play a web station, browse a DLNA music library or listen from a microSD card. With an FSC-BT1058 module you can play music from a phone or send radio audio to Bluetooth headphones. Without Wi-Fi, reduced mode keeps the available SD and Bluetooth inputs accessible.
 
