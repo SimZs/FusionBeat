@@ -2,7 +2,7 @@
 
 [English](README.md) · Magyar
 
-![FusionBeat logó](docs/images/fusionbeat.png)
+<img width="998" height="624" alt="beat_logo_originsize" src="https://github.com/user-attachments/assets/7622f19c-3a90-4e0a-a94d-d80ed6fc79db" />
 
 A FusionBeat érintőkijelzős internetrádió ESP32-S3 alapokon. Hallgathatsz webes rádióadókat, böngészhetsz egy DLNA-zenetárban, vagy lejátszhatsz zenét microSD-kártyáról. Az FSC-BT1058 modullal a telefonod zenéjét is lejátszhatod a rádión, illetve a rádió hangját Bluetooth-fejhallgatóra küldheted. Wi-Fi nélkül a csökkentett módban használhatod a rendelkezésre álló SD- és Bluetooth-bemenetet.
 
