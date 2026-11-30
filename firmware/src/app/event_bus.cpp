@@ -1,0 +1,118 @@
+#include "app/event_bus.h"
+
+#include <atomic>
+#include "esp_heap_caps.h"
+#include "freertos/queue.h"
+
+namespace {
+QueueHandle_t ui_queue = nullptr;
+QueueHandle_t command_queue = nullptr;
+StaticQueue_t ui_queue_control{};
+StaticQueue_t command_queue_control{};
+std::atomic<uint32_t> dropped{0};
+constexpr size_t kUiObserverCount = 4;
+std::atomic<app::UiEventObserver> ui_observers[kUiObserverCount]{};
+std::atomic<void*> ui_observer_contexts[kUiObserverCount]{};
+portMUX_TYPE ui_observer_mux = portMUX_INITIALIZER_UNLOCKED;
+}
+
+namespace app {
+bool init_queues() {
+    if (ui_queue && command_queue) return true;
+    constexpr size_t ui_depth = 24;
+    constexpr size_t command_depth = 8;
+    constexpr size_t ui_bytes = ui_depth * sizeof(UiEvent);
+    // Only tasks copy these payloads. Keep the scheduler's queue controls
+    // internal and use PSRAM for the lifetime of the two application queues.
+    auto* storage = static_cast<uint8_t*>(heap_caps_malloc_prefer(
+        ui_bytes + command_depth * sizeof(Command), 2,
+        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    if (!storage) return false;
+    ui_queue = xQueueCreateStatic(ui_depth, sizeof(UiEvent), storage, &ui_queue_control);
+    command_queue = xQueueCreateStatic(command_depth, sizeof(Command), storage + ui_bytes,
+                                       &command_queue_control);
+    return ui_queue != nullptr && command_queue != nullptr;
+}
+
+bool post_ui(const UiEvent& event) {
+    const bool queued = ui_queue && xQueueSend(ui_queue, &event, 0) == pdTRUE;
+    // State projections (WebUI, MQTT and artwork lookup) must still see the
+    // newest event if the bounded LVGL queue is momentarily full. They are
+    // non-owning, fixed-size observers and never call LVGL or block here.
+    for (size_t index = 0; index < kUiObserverCount; ++index) {
+        UiEventObserver observer =
+            ui_observers[index].load(std::memory_order_acquire);
+        if (observer) {
+            observer(event, ui_observer_contexts[index].load(
+                                std::memory_order_acquire));
+        }
+    }
+    if (queued) {
+        return true;
+    }
+    ++dropped;
+    return false;
+}
+
+bool receive_ui(UiEvent& event, TickType_t timeout) {
+    return ui_queue && xQueueReceive(ui_queue, &event, timeout) == pdTRUE;
+}
+
+bool post_command(const Command& command) {
+    return command_queue && xQueueSend(command_queue, &command, 0) == pdTRUE;
+}
+
+bool receive_command(Command& command, TickType_t timeout) {
+    return command_queue && xQueueReceive(command_queue, &command, timeout) == pdTRUE;
+}
+
+uint32_t dropped_ui_events() { return dropped.load(); }
+
+void set_ui_event_observer(UiEventObserver observer, void* context) {
+    // Publish the context first so a newly visible callback can never observe
+    // an older service instance.
+    taskENTER_CRITICAL(&ui_observer_mux);
+    ui_observer_contexts[0].store(context, std::memory_order_release);
+    ui_observers[0].store(observer, std::memory_order_release);
+    taskEXIT_CRITICAL(&ui_observer_mux);
+}
+
+bool add_ui_event_observer(UiEventObserver observer, void* context) {
+    if (!observer) return false;
+    bool added = false;
+    taskENTER_CRITICAL(&ui_observer_mux);
+    for (size_t index = 1; index < kUiObserverCount; ++index) {
+        if (ui_observers[index].load(std::memory_order_acquire) == observer &&
+            ui_observer_contexts[index].load(std::memory_order_acquire) == context) {
+            added = true;
+            break;
+        }
+    }
+    if (!added) {
+        for (size_t index = 1; index < kUiObserverCount; ++index) {
+            if (ui_observers[index].load(std::memory_order_acquire)) continue;
+            // Registration is serialized: publish the matching context first,
+            // then make the callback visible to lock-free event posting.
+            ui_observer_contexts[index].store(context, std::memory_order_release);
+            ui_observers[index].store(observer, std::memory_order_release);
+            added = true;
+            break;
+        }
+    }
+    taskEXIT_CRITICAL(&ui_observer_mux);
+    return added;
+}
+
+void remove_ui_event_observer(UiEventObserver observer, void* context) {
+    taskENTER_CRITICAL(&ui_observer_mux);
+    for (size_t index = 1; index < kUiObserverCount; ++index) {
+        if (ui_observers[index].load(std::memory_order_acquire) != observer ||
+            ui_observer_contexts[index].load(std::memory_order_acquire) != context) {
+            continue;
+        }
+        ui_observers[index].store(nullptr, std::memory_order_release);
+        ui_observer_contexts[index].store(nullptr, std::memory_order_release);
+    }
+    taskEXIT_CRITICAL(&ui_observer_mux);
+}
+} // namespace app

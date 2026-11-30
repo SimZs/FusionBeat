@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {
+      "confirm": {
+        "title": "Add {name}",
+        "description": "FusionBeat was discovered through MQTT. Add it to Home Assistant?"
+      }
+    },
+    "abort": {
+      "already_configured": "This FusionBeat is already configured.",
+      "discovery_required": "Enable MQTT autodiscovery in the FusionBeat WebUI first.",
+      "invalid_discovery": "The FusionBeat MQTT advertisement is invalid."
+    }
+  }
+}

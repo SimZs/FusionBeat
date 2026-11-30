@@ -1,0 +1,100 @@
+CONFIG_SPIRAM=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# LVGL's software renderer and the audio DSP share the S3. Keep the CPU at
+# its production 240 MHz clock; the board default of 160 MHz makes full-screen
+# transitions visibly compute-bound even when LCD DMA is already overlapped.
+# CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_80 is not set
+# CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_160 is not set
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ=240
+# Keep runtime logging on UART0/CH340 only. During stream playback the
+# secondary USB Serial/JTAG console correlated with multi-second HTTP read
+# gaps and PCM underruns; the native USB port remains usable for flashing.
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+# CONFIG_ESP_CONSOLE_SECONDARY_USB_SERIAL_JTAG is not set
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+# Keep scarce internal RAM for DMA and latency-sensitive explicit
+# allocations. General-purpose allocations above 512 bytes belong in PSRAM;
+# the audio codecs otherwise fragment almost the entire internal reserve with
+# several sub-4-KiB work blocks, leaving no safe room for a concurrent artwork
+# HTTPS connection. Drivers which need DMA/internal memory request it explicitly.
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=512
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768
+# The metadata HTTPS handshake needs more heap than the internal-only TLS
+# allocator leaves during playback. Put mbedTLS allocations in PSRAM.
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
+# CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC is not set
+# At 240 MHz ESP-IDF documents no speed advantage for the ESP32-S3 hardware
+# AES path.  Its DMA implementation also needs a contiguous internal buffer as
+# large as an incoming TLS record, which is not reliable beside LCD and I2S
+# DMA.  Software AES removes that allocation failure without weakening TLS.
+# CONFIG_MBEDTLS_HARDWARE_AES is not set
+# The stock 5.7 KiB TCP receive window can throttle sustained FLAC/Ogg input.
+# Keep the receive mailbox in step with the 10-MSS window (10 + 2).
+CONFIG_LWIP_TCP_WND_DEFAULT=14400
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=12
+CONFIG_LWIP_MAX_SOCKETS=16
+CONFIG_LV_COLOR_FORMAT_RGB565=y
+CONFIG_LV_USE_TRANSLATION=y
+CONFIG_LV_USE_LODEPNG=y
+CONFIG_LV_USE_TJPGD=y
+CONFIG_LV_FONT_MONTSERRAT_18=y
+CONFIG_LV_FONT_MONTSERRAT_48=y
+# SD music needs long, UTF-8 file names. Allocate FATFS's LFN scratch buffer
+# from the heap instead of consuming task stack.
+# CONFIG_FATFS_LFN_NONE is not set
+CONFIG_FATFS_LFN_HEAP=y
+CONFIG_FATFS_MAX_LFN=255
+# CONFIG_FATFS_API_ENCODING_ANSI_OEM is not set
+CONFIG_FATFS_API_ENCODING_UTF_8=y
+# Keep LVGL's dynamically generated skin objects out of the scarce internal
+# heap. The custom allocator is implemented in ui/lvgl_psram_allocator.cpp.
+# CONFIG_LV_USE_BUILTIN_MALLOC is not set
+CONFIG_LV_USE_CUSTOM_MALLOC=y
+# CONFIG_LV_BUILD_EXAMPLES is not set
+# CONFIG_LV_BUILD_DEMOS is not set
+
+# PlatformIO's release label does not override ESP-IDF's Kconfig choice. Build
+# the firmware with the production performance profile instead of -Og.
+# CONFIG_COMPILER_OPTIMIZATION_DEBUG is not set
+# CONFIG_COMPILER_OPTIMIZATION_SIZE is not set
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
+# Enable only the stream decoders exercised by this radio milestone.
+CONFIG_AUDIO_DECODER_MP3_SUPPORT=y
+CONFIG_AUDIO_DECODER_AAC_SUPPORT=y
+# CONFIG_AUDIO_DECODER_G711_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_AMRNB_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_AMRWB_SUPPORT is not set
+CONFIG_AUDIO_DECODER_FLAC_SUPPORT=y
+CONFIG_AUDIO_DECODER_OPUS_SUPPORT=y
+CONFIG_AUDIO_DECODER_VORBIS_SUPPORT=y
+# WAV files may contain integer PCM or IMA-ADPCM.
+CONFIG_AUDIO_DECODER_ADPCM_SUPPORT=y
+# CONFIG_AUDIO_DECODER_ALAC_SUPPORT is not set
+CONFIG_AUDIO_DECODER_PCM_SUPPORT=y
+# CONFIG_AUDIO_DECODER_SBC_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_LC3_SUPPORT is not set
+# CONFIG_AUDIO_DECODER_G722_SUPPORT is not set
+CONFIG_AUDIO_SIMPLE_DEC_WAV_SUPPORT=y
+CONFIG_AUDIO_SIMPLE_DEC_M4A_SUPPORT=y
+# CONFIG_AUDIO_SIMPLE_DEC_TS_SUPPORT is not set
+CONFIG_AUDIO_SIMPLE_DEC_OGG_SUPPORT=y
+# CONFIG_AUDIO_ENCODER_AAC_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_G711_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_AMRNB_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_AMRWB_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_OPUS_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_ADPCM_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_ALAC_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_PCM_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_SBC_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_LC3_SUPPORT is not set
+# CONFIG_AUDIO_ENCODER_G722_SUPPORT is not set
+
+CONFIG_LWIP_DNS_MAX_HOST_IP=3

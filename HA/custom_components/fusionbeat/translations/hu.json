@@ -1,0 +1,15 @@
+{
+  "config": {
+    "step": {
+      "confirm": {
+        "title": "{name} hozzáadása",
+        "description": "A Home Assistant MQTT-n felismerte a FusionBeat lejátszót. Hozzáadod?"
+      }
+    },
+    "abort": {
+      "already_configured": "Ez a FusionBeat már be van állítva.",
+      "discovery_required": "Előbb engedélyezd az MQTT automatikus felismerést a FusionBeat WebUI-ban.",
+      "invalid_discovery": "A FusionBeat MQTT-hirdetése érvénytelen."
+    }
+  }
+}

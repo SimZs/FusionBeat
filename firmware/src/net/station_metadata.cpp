@@ -1,0 +1,238 @@
+#include "net/station_metadata.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+
+#include "esp_crt_bundle.h"
+#include "esp_heap_caps.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+
+namespace {
+constexpr char kTag[] = "fusionbeat_meta";
+constexpr char kEndpoint[] = "https://myonlineradio.hu/get-radio-list-songs";
+constexpr char kSiteReferer[] = "https://myonlineradio.hu/";
+constexpr size_t kMaximumResponse = 24 * 1024;
+constexpr int64_t kDeadlineUs = 7 * 1000000LL;
+
+bool containsIgnoreCase(const char* text, const char* needle) {
+    if (!text || !needle || !*needle) return false;
+    for (const char* candidate = text; *candidate; ++candidate) {
+        const char* a = candidate;
+        const char* b = needle;
+        while (*a && *b && std::tolower(static_cast<unsigned char>(*a)) ==
+                            std::tolower(static_cast<unsigned char>(*b))) {
+            ++a;
+            ++b;
+        }
+        if (!*b) return true;
+    }
+    return false;
+}
+
+const char* skipSpace(const char* cursor) {
+    while (*cursor && std::isspace(static_cast<unsigned char>(*cursor))) ++cursor;
+    return cursor;
+}
+
+int hexDigit(char digit) {
+    if (digit >= '0' && digit <= '9') return digit - '0';
+    if (digit >= 'a' && digit <= 'f') return digit - 'a' + 10;
+    if (digit >= 'A' && digit <= 'F') return digit - 'A' + 10;
+    return -1;
+}
+
+bool readHex4(const char*& cursor, uint32_t& value) {
+    value = 0;
+    for (int i = 0; i < 4; ++i) {
+        if (!*cursor) return false;
+        const int digit = hexDigit(*cursor++);
+        if (digit < 0) return false;
+        value = (value << 4) | static_cast<uint32_t>(digit);
+    }
+    return true;
+}
+
+bool appendUtf8(char* destination, size_t capacity, size_t& used, uint32_t codepoint) {
+    uint8_t bytes[4];
+    size_t count = 0;
+    if (codepoint < 0x80) {
+        bytes[count++] = static_cast<uint8_t>(codepoint);
+    } else if (codepoint < 0x800) {
+        bytes[count++] = static_cast<uint8_t>(0xc0 | (codepoint >> 6));
+        bytes[count++] = static_cast<uint8_t>(0x80 | (codepoint & 0x3f));
+    } else if (codepoint >= 0xd800 && codepoint <= 0xdfff) {
+        return false;
+    } else if (codepoint < 0x10000) {
+        bytes[count++] = static_cast<uint8_t>(0xe0 | (codepoint >> 12));
+        bytes[count++] = static_cast<uint8_t>(0x80 | ((codepoint >> 6) & 0x3f));
+        bytes[count++] = static_cast<uint8_t>(0x80 | (codepoint & 0x3f));
+    } else if (codepoint <= 0x10ffff) {
+        bytes[count++] = static_cast<uint8_t>(0xf0 | (codepoint >> 18));
+        bytes[count++] = static_cast<uint8_t>(0x80 | ((codepoint >> 12) & 0x3f));
+        bytes[count++] = static_cast<uint8_t>(0x80 | ((codepoint >> 6) & 0x3f));
+        bytes[count++] = static_cast<uint8_t>(0x80 | (codepoint & 0x3f));
+    } else {
+        return false;
+    }
+    if (used + count >= capacity) return false;
+    for (size_t i = 0; i < count; ++i) destination[used++] = static_cast<char>(bytes[i]);
+    destination[used] = '\0';
+    return true;
+}
+
+bool parseTitle(const char* body, const char* id, char* title, size_t capacity) {
+    if (!body || !id || !title || capacity < 2) return false;
+    title[0] = '\0';
+    char key[12];
+    std::snprintf(key, sizeof(key), "\"%s\"", id);
+    const char* object = body;
+    while ((object = std::strstr(object, key)) != nullptr) {
+        const char* after_key = skipSpace(object + std::strlen(key));
+        if (*after_key == ':') {
+            object = skipSpace(after_key + 1);
+            if (*object == '{') break;
+        }
+        ++object;
+    }
+    if (!object) return false;
+    const char* end = std::strchr(object, '}');
+    const char* field = std::strstr(object, "\"title\"");
+    if (!end || !field || field >= end) return false;
+    const char* cursor = skipSpace(field + 7);
+    if (*cursor++ != ':') return false;
+    cursor = skipSpace(cursor);
+    if (*cursor++ != '"') return false;
+    size_t used = 0;
+    while (*cursor && cursor < end) {
+        if (*cursor == '"') return used > 0;
+        if (*cursor != '\\') {
+            const auto first = static_cast<uint8_t>(*cursor);
+            size_t count = first < 0x80 ? 1 : (first & 0xe0) == 0xc0 ? 2 :
+                           (first & 0xf0) == 0xe0 ? 3 : (first & 0xf8) == 0xf0 ? 4 : 0;
+            if (!count || cursor + count > end || used + count >= capacity) return used > 0;
+            if (first < 0x20) {
+                title[used++] = ' ';
+                ++cursor;
+            } else {
+                for (size_t i = 1; i < count; ++i) {
+                    if ((static_cast<uint8_t>(cursor[i]) & 0xc0) != 0x80) return false;
+                }
+                std::memcpy(title + used, cursor, count);
+                used += count;
+                cursor += count;
+            }
+            title[used] = '\0';
+            continue;
+        }
+        ++cursor;
+        const char escaped = *cursor++;
+        if (!escaped) return false;
+        if (escaped == 'u') {
+            uint32_t codepoint = 0;
+            if (!readHex4(cursor, codepoint)) return false;
+            if (codepoint >= 0xd800 && codepoint <= 0xdbff) {
+                if (cursor[0] != '\\' || cursor[1] != 'u') return false;
+                cursor += 2;
+                uint32_t low = 0;
+                if (!readHex4(cursor, low) || low < 0xdc00 || low > 0xdfff) return false;
+                codepoint = 0x10000 + ((codepoint - 0xd800) << 10) + (low - 0xdc00);
+            }
+            if (!appendUtf8(title, capacity, used, codepoint)) return used > 0;
+        } else {
+            const char mapped = escaped == 'n' || escaped == 'r' || escaped == 't'
+                ? ' ' : escaped;
+            if (used + 1 >= capacity) return used > 0;
+            title[used++] = mapped;
+            title[used] = '\0';
+        }
+    }
+    return false;
+}
+} // namespace
+
+namespace net {
+
+ExternalMetadataSource externalMetadataSource(const Station& station) {
+    // A configured ID always wins over the old station-name/URL guesses.
+    if (station.myonlineradio_id[0]) return {station.myonlineradio_id, kSiteReferer};
+    if (containsIgnoreCase(station.url, "/5001/live.mp3") ||
+        containsIgnoreCase(station.url, "/5002/live.mp3") ||
+        containsIgnoreCase(station.name, "Retro Rádió"))
+        return {"94", "https://myonlineradio.hu/retro-radio"};
+    if (containsIgnoreCase(station.url, "/5201/live.mp3") ||
+        containsIgnoreCase(station.name, "Rádió 1") ||
+        containsIgnoreCase(station.name, "Radio 1"))
+        return {"1", "https://myonlineradio.hu/radio-1"};
+    if (containsIgnoreCase(station.url, "/4738/mr2") ||
+        containsIgnoreCase(station.name, "Petőfi") ||
+        containsIgnoreCase(station.name, "Petofi"))
+        return {"4", "https://myonlineradio.hu/mr2-petofi-radio"};
+    return {};
+}
+
+bool fetchExternalMetadata(const ExternalMetadataSource& source, char* title, size_t capacity) {
+    if (!source.id || !source.referer || !title || !capacity) return false;
+    title[0] = '\0';
+    auto* body = static_cast<char*>(heap_caps_malloc(kMaximumResponse + 1, MALLOC_CAP_SPIRAM));
+    if (!body) return false;
+    char url[128];
+    std::snprintf(url, sizeof(url), "%s?_=%llu", kEndpoint,
+                  static_cast<unsigned long long>(esp_timer_get_time() / 1000));
+    esp_http_client_config_t config{};
+    config.url = url;
+    config.timeout_ms = 2500;
+    config.buffer_size = 2048;
+    config.crt_bundle_attach = esp_crt_bundle_attach;
+    config.disable_auto_redirect = true;
+    esp_http_client_handle_t client = esp_http_client_init(&config);
+    bool success = false;
+    if (client) {
+        esp_http_client_set_header(client, "Accept", "application/json");
+        esp_http_client_set_header(client, "Accept-Encoding", "identity");
+        esp_http_client_set_header(client, "Referer", source.referer);
+        esp_http_client_set_header(client, "X-Requested-With", "XMLHttpRequest");
+        const esp_err_t open_result = esp_http_client_open(client, 0);
+        if (open_result == ESP_OK) {
+            const int64_t length = esp_http_client_fetch_headers(client);
+            const int status = esp_http_client_get_status_code(client);
+            if (status == 200 && length >= 0 &&
+                length <= static_cast<int64_t>(kMaximumResponse)) {
+                size_t used = 0;
+                const int64_t deadline = esp_timer_get_time() + kDeadlineUs;
+                while (used < kMaximumResponse && esp_timer_get_time() < deadline) {
+                    const int bytes = esp_http_client_read(client, body + used,
+                        static_cast<int>(std::min<size_t>(1024, kMaximumResponse - used)));
+                    if (bytes > 0) used += static_cast<size_t>(bytes);
+                    else if (bytes == -ESP_ERR_HTTP_EAGAIN) continue;
+                    else break;
+                    if (length > 0 && used >= static_cast<size_t>(length)) break;
+                }
+                body[used] = '\0';
+                const bool complete = used > 0 && esp_http_client_is_complete_data_received(client);
+                success = complete && parseTitle(body, source.id, title, capacity);
+                if (!success) {
+                    ESP_LOGW(kTag, "metadata ID=%s response: bytes=%u complete=%d title=%d",
+                             source.id, static_cast<unsigned>(used), complete, title[0] != '\0');
+                }
+            } else {
+                ESP_LOGW(kTag, "metadata HTTP %d, length=%lld", status,
+                         static_cast<long long>(length));
+            }
+            esp_http_client_close(client);
+        } else {
+            ESP_LOGW(kTag, "metadata ID=%s HTTPS open failed: %s",
+                     source.id, esp_err_to_name(open_result));
+        }
+        esp_http_client_cleanup(client);
+    } else {
+        ESP_LOGW(kTag, "metadata ID=%s HTTP client allocation failed", source.id);
+    }
+    heap_caps_free(body);
+    return success;
+}
+
+} // namespace net

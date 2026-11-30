@@ -1,0 +1,7 @@
+* text=auto
+*.md text eol=lf
+*.exe binary
+*.png binary
+*.fbd binary
+*.rgb565 binary
+*.rgb565a8 binary
