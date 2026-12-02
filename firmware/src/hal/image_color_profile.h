@@ -7,11 +7,11 @@
 
 #include "hal/hardware_config.h"
 
-// These resistive panel profiles share the same visible palette under INVON.
-#if defined(FUSIONBEAT_HARDWARE_ILI9488_XPT2046) || (defined(FUSIONBEAT_DISPLAY_ST7796) && defined(FUSIONBEAT_TOUCH_XPT2046))
-#define FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE 1
+// These panel profiles share the same visible palette under INVON.
+#if defined(FUSIONBEAT_HARDWARE_ILI9488_XPT2046) || (defined(FUSIONBEAT_DISPLAY_ST7796) && (defined(FUSIONBEAT_TOUCH_XPT2046) || defined(FUSIONBEAT_TOUCH_FT6X36)))
+#define FUSIONBEAT_INVERTED_PANEL_COLOR_PROFILE 1
 #else
-#define FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE 0
+#define FUSIONBEAT_INVERTED_PANEL_COLOR_PROFILE 0
 #endif
 
 namespace hal::image_color_profile {

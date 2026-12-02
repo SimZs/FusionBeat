@@ -14,6 +14,12 @@
 #include "app/time_zone.h"
 #include "hal/display_profile.h"
 #include "hal/image_color_profile.h"
+// The ST7789 needs the UI palette correction with its existing artwork profile.
+#if FUSIONBEAT_INVERTED_PANEL_COLOR_PROFILE || (defined(FUSIONBEAT_DISPLAY_ST7789) && defined(FUSIONBEAT_TOUCH_XPT2046))
+#define FUSIONBEAT_INVERTED_UI_COLOR_PROFILE 1
+#else
+#define FUSIONBEAT_INVERTED_UI_COLOR_PROFILE 0
+#endif
 #include "hal/hardware_config.h"
 #if FUSIONBEAT_HAS_TOUCH
 #include "hal/touch_device.h"
@@ -124,13 +130,13 @@ enum class ColorRole : uint8_t {
     Muted,
     Positive,
     OnPrimary,
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
     PlayerInfo,
 #endif
     Count,
 };
 
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
 constexpr ColorRole kPlayerInfoRole = ColorRole::PlayerInfo;
 constexpr ColorRole kTrackTitleRole = ColorRole::PlayerInfo;
 #else
@@ -420,7 +426,7 @@ lv_obj_t* alarm_overlay_snooze = nullptr;
 lv_obj_t* alarm_overlay_stop = nullptr;
 bool alarm_active = false;
 lv_obj_t* settings_pages[2]{};
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
 struct SettingsBadge {
     lv_obj_t* object;
     uint32_t color;
@@ -1665,7 +1671,7 @@ app::ThemeMode rendered_theme(app::ThemeMode requested) {
 }
 
 uint32_t panel_ui_color(uint32_t color) {
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
     if (visual_polarity_inverted()) {
         uint8_t red = static_cast<uint8_t>(color >> 16);
         uint8_t green = static_cast<uint8_t>(color >> 8);
@@ -1688,7 +1694,7 @@ uint32_t theme_color(ColorRole role) {
     case ColorRole::Background: color = colors.background; break;
     case ColorRole::Surface: color = colors.surface; break;
     case ColorRole::Accent:
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
         return panel_ui_color(ui::theme::palette(current_theme).accent);
 #else
         color = colors.accent;
@@ -1699,7 +1705,7 @@ uint32_t theme_color(ColorRole role) {
     case ColorRole::Text: color = colors.text; break;
     case ColorRole::Muted: color = colors.text_muted; break;
     case ColorRole::Positive:
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
         // Encode the status green chosen for the visible light or dark background.
         return panel_ui_color(ui::theme::palette(current_theme).positive);
 #else
@@ -1707,7 +1713,7 @@ uint32_t theme_color(ColorRole role) {
         break;
 #endif
     case ColorRole::OnPrimary: color = colors.on_primary; break;
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
     case ColorRole::PlayerInfo:
         return panel_ui_color(current_theme == app::ThemeMode::Light ? 0x637386 : 0xBDCAD8);
 #endif
@@ -5938,7 +5944,7 @@ void make_settings_tile(lv_obj_t* grid, const char* symbol, app::TextId title,
     lv_obj_center(badge);
     lv_obj_set_style_radius(badge, height / 4, 0);
     lv_obj_set_style_bg_color(badge, lv_color_hex(panel_ui_color(color)), 0);
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
     settings_badges[static_cast<size_t>(menu)] = {badge, color};
 #endif
     lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
@@ -9967,7 +9973,7 @@ void apply_boot_theme() {
                                    LV_PART_INDICATOR);
     }
     if (boot_status_label) {
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
         const auto color = theme_color(kPlayerInfoRole);
 #else
         const auto color = light ? 0x12485D : 0xD8F7FF;
@@ -11969,7 +11975,7 @@ void apply_event(const app::UiEvent& event) {
                            images_ready;
             images_ready = ui::setSourceFallbacksInverted(display_inverted) &&
                            images_ready;
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
             for (const auto& badge : settings_badges) {
                 if (badge.object)
                     lv_obj_set_style_bg_color(badge.object, lv_color_hex(panel_ui_color(badge.color)), 0);

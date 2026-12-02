@@ -727,10 +727,10 @@ size_t jpegInput(JDEC* decoder, uint8_t* buffer, size_t requested) {
     return count;
 }
 
-// Mild midtone correction for the resistive panel color profile.
+// Mild midtone correction for the inverted panel color profile.
 void writeCoverPixel(uint8_t* destination, uint8_t red, uint8_t green, uint8_t blue,
                      uint8_t alpha, bool inverted) {
-#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+#if FUSIONBEAT_INVERTED_PANEL_COLOR_PROFILE
     if (inverted) {
         green += (green * (255 - green) + 512) / 1024;
         blue -= (blue * (255 - blue) + 1024) / 2048;
