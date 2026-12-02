@@ -450,9 +450,9 @@ esp_err_t DeviceSettings::begin() {
                 } else repair = true;
             } else if (std::strcmp(line, "audio_output") == 0) {
                 audio_output_seen = true;
-                if (!parseAudioOutput(value, loaded.audio_output)) {
-                    loaded.audio_output =
-                        app::ui_contract::AudioOutput::DacAndBluetooth;
+                if (!parseAudioOutput(value, loaded.audio_output) ||
+                    (!board::kHasBluetooth && loaded.audio_output != app::ui_contract::AudioOutput::DacOnly)) {
+                    loaded.audio_output = kDefaultAudioOutput;
                     repair = true;
                 }
             } else if (std::strcmp(line, "time_zone") == 0) {
@@ -830,6 +830,7 @@ bool DeviceSettings::setVolume(uint8_t volume_percent) {
 }
 
 bool DeviceSettings::setAudioOutput(app::ui_contract::AudioOutput output) {
+    if (!board::kHasBluetooth && output != app::ui_contract::AudioOutput::DacOnly) return false;
     if (output != app::ui_contract::AudioOutput::DacAndBluetooth &&
         output != app::ui_contract::AudioOutput::DacOnly &&
         output != app::ui_contract::AudioOutput::BluetoothOnly) return false;

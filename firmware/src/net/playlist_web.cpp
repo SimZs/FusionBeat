@@ -2171,7 +2171,7 @@ esp_err_t PlaylistWeb::readPlayer(httpd_req_t* request) {
                   "{\"ready\":%s,\"playing\":%s,\"paused\":%s,\"standby\":%s,"
                   "\"station\":%u,\"count\":%u,\"volume\":%u,\"muted\":%s,"
                   "\"shuffle\":%s,\"repeat\":%u,\"favorite\":%s,"
-                  "\"source\":\"%s\",\"output\":\"%s\","
+                  "\"source\":\"%s\",\"output\":\"%s\",\"hasBluetooth\":%s,"
                   "\"positionMs\":%lu,\"durationMs\":%lu,\"buffer\":%u,"
                   "\"sampleRate\":%lu,\"bitrate\":%lu,\"bits\":%u,\"channels\":%u,"
                   "\"wifiConnected\":%s,\"wifiRssi\":%d,\"station_manager\":%s,"
@@ -2189,6 +2189,7 @@ esp_err_t PlaylistWeb::readPlayer(httpd_req_t* request) {
                   state.shuffle ? "true" : "false",
                   static_cast<unsigned>(state.repeat),
                   state.favorite ? "true" : "false", source, output,
+                  board::kHasBluetooth ? "true" : "false",
                   static_cast<unsigned long>(state.position_ms),
                   static_cast<unsigned long>(state.duration_ms),
                   static_cast<unsigned>(state.pcm_percent),
@@ -2355,6 +2356,8 @@ esp_err_t PlaylistWeb::controlPlayer(httpd_req_t* request) {
         else if (std::strcmp(value, "dac") == 0) command.audio_output = app::ui_contract::AudioOutput::DacOnly;
         else if (std::strcmp(value, "bluetooth") == 0) command.audio_output = app::ui_contract::AudioOutput::BluetoothOnly;
         else return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid audio output");
+        if (!board::kHasBluetooth && command.audio_output != app::ui_contract::AudioOutput::DacOnly)
+            return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Bluetooth output unavailable");
     } else if (std::strncmp(action, "play:", 5) == 0 && action[5] >= '0' && action[5] <= '9') {
         char* end = nullptr;
         const unsigned long number = std::strtoul(action + 5, &end, 10);

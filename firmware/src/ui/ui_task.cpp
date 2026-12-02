@@ -124,8 +124,19 @@ enum class ColorRole : uint8_t {
     Muted,
     Positive,
     OnPrimary,
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+    PlayerInfo,
+#endif
     Count,
 };
+
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+constexpr ColorRole kPlayerInfoRole = ColorRole::PlayerInfo;
+constexpr ColorRole kTrackTitleRole = ColorRole::PlayerInfo;
+#else
+constexpr ColorRole kPlayerInfoRole = ColorRole::Muted;
+constexpr ColorRole kTrackTitleRole = ColorRole::Text;
+#endif
 
 enum class StyleProperty : uint8_t {
     Background,
@@ -409,6 +420,13 @@ lv_obj_t* alarm_overlay_snooze = nullptr;
 lv_obj_t* alarm_overlay_stop = nullptr;
 bool alarm_active = false;
 lv_obj_t* settings_pages[2]{};
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+struct SettingsBadge {
+    lv_obj_t* object;
+    uint32_t color;
+};
+SettingsBadge settings_badges[static_cast<size_t>(SettingsMenuId::Future) + 1]{};
+#endif
 lv_obj_t* settings_dots[2]{};
 unsigned settings_page = 0;
 lv_obj_t* settings_status_label = nullptr;
@@ -627,8 +645,7 @@ uint8_t shown_pcm_percent = 0;
 uint8_t shown_volume_percent = app::kDefaultVolumePercent;
 bool shown_muted = false;
 app::ui_contract::MediaSource shown_media_source = app::ui_contract::MediaSource::Web;
-app::ui_contract::AudioOutput shown_audio_output =
-    app::ui_contract::AudioOutput::DacAndBluetooth;
+app::ui_contract::AudioOutput shown_audio_output = net::kDefaultAudioOutput;
 bool shown_shuffle = false;
 app::ui_contract::RepeatMode shown_repeat = app::ui_contract::RepeatMode::Off;
 uint16_t shown_station_number = 0;
@@ -1647,6 +1664,19 @@ app::ThemeMode rendered_theme(app::ThemeMode requested) {
         ? app::ThemeMode::Light : app::ThemeMode::Dark;
 }
 
+uint32_t panel_ui_color(uint32_t color) {
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+    if (visual_polarity_inverted()) {
+        uint8_t red = static_cast<uint8_t>(color >> 16);
+        uint8_t green = static_cast<uint8_t>(color >> 8);
+        uint8_t blue = static_cast<uint8_t>(color);
+        hal::image_color_profile::adjustChannels(red, green, blue, 3);
+        return (uint32_t(red) << 16) | (uint32_t(green) << 8) | blue;
+    }
+#endif
+    return color;
+}
+
 uint32_t theme_color(ColorRole role) {
     // The reference ST7796 needs the opposite light/dark palette because of
     // its controller inversion.  Do not complement the RGB values themselves:
@@ -1657,15 +1687,34 @@ uint32_t theme_color(ColorRole role) {
     switch (role) {
     case ColorRole::Background: color = colors.background; break;
     case ColorRole::Surface: color = colors.surface; break;
-    case ColorRole::Accent: color = colors.accent; break;
+    case ColorRole::Accent:
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+        return panel_ui_color(ui::theme::palette(current_theme).accent);
+#else
+        color = colors.accent;
+        break;
+#endif
     case ColorRole::Primary: color = colors.primary_button; break;
     case ColorRole::Active: color = colors.active_button; break;
     case ColorRole::Text: color = colors.text; break;
     case ColorRole::Muted: color = colors.text_muted; break;
-    case ColorRole::Positive: color = colors.positive; break;
+    case ColorRole::Positive:
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+        // Encode the status green chosen for the visible light or dark background.
+        return panel_ui_color(ui::theme::palette(current_theme).positive);
+#else
+        color = colors.positive;
+        break;
+#endif
     case ColorRole::OnPrimary: color = colors.on_primary; break;
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+    case ColorRole::PlayerInfo:
+        return panel_ui_color(current_theme == app::ThemeMode::Light ? 0x637386 : 0xBDCAD8);
+#endif
     case ColorRole::Count: break;
     }
+    if (role == ColorRole::Primary || role == ColorRole::Active || role == ColorRole::OnPrimary)
+        return panel_ui_color(color);
     return color;
 }
 
@@ -2493,7 +2542,7 @@ void save_active_settings_menu() {
         clock_settings_save();
         break;
     case SettingsMenuId::LedStrip:
-        led_strip_settings_save_cb(nullptr);
+        if (board::kHasLedStrip) led_strip_settings_save_cb(nullptr);
         break;
     default:
         break;
@@ -2845,6 +2894,18 @@ void format_weather_date(char* output, size_t output_size, const char* date) {
     }
 }
 
+void request_weather_refresh(bool force) {
+    app::Command command{};
+    command.kind = app::CommandKind::RefreshWeather;
+    command.enabled = force;
+    if (!app::post_command(command) && shown_weather.configured) {
+        shown_weather.load_state = shown_weather.updated_epoch
+            ? app::ui_contract::WeatherLoadState::Stale
+            : app::ui_contract::WeatherLoadState::Error;
+        render_weather();
+    }
+}
+
 void render_weather() {
     using app::ui_contract::WeatherLoadState;
     if (!weather_status_label || !weather_data_container) {
@@ -2855,7 +2916,8 @@ void render_weather() {
     const bool has_data = shown_weather.updated_epoch != 0;
     const app::TextId status =
         !shown_weather.configured ? app::TextId::WeatherConfigure
-        : shown_weather.load_state == WeatherLoadState::Loading && !has_data
+        : !has_data && (shown_weather.load_state == WeatherLoadState::Idle ||
+                        shown_weather.load_state == WeatherLoadState::Loading)
             ? app::TextId::WeatherLoading
         : shown_weather.load_state == WeatherLoadState::Error
             ? app::TextId::WeatherError
@@ -4837,7 +4899,13 @@ void dispatch_action(app::ui_contract::ActionId action) {
                 weather_keyboard_hide();
                 break;
             }
+            const bool returning_to_weather = active_page == PageId::Weather &&
+                active_overlay == OverlayId::SettingsMenu &&
+                active_settings_menu == SettingsMenuId::Weather;
             close_overlays();
+            // The page stays mounted underneath settings. Queue the same
+            // cache-aware request even if the location lookup is still busy.
+            if (returning_to_weather) request_weather_refresh(false);
             break;
         }
         if (navigate_dlna_back()) break;
@@ -4860,10 +4928,7 @@ void dispatch_action(app::ui_contract::ActionId action) {
     case ActionId::OpenSettings: show_page(PageId::Settings); break;
     case ActionId::OpenWeather: {
         show_page(PageId::Weather);
-        app::Command command{};
-        command.kind = app::CommandKind::RefreshWeather;
-        command.enabled = false; // Honor the service cache on ordinary opens.
-        app::post_command(command);
+        request_weather_refresh(false);
         break;
     }
     case ActionId::OpenSettingDetail: show_page(PageId::SettingDetail); break;
@@ -4964,10 +5029,7 @@ void dispatch_action(app::ui_contract::ActionId action) {
         app::post_command({app::CommandKind::ToggleMute});
         break;
     case ActionId::RefreshWeather: {
-        app::Command command{};
-        command.kind = app::CommandKind::RefreshWeather;
-        command.enabled = true;
-        app::post_command(command);
+        request_weather_refresh(true);
         break;
     }
     case ActionId::Count:
@@ -5713,6 +5775,8 @@ void open_settings_menu(SettingsMenuId menu) {
                                  settings_network_forget_buttons[index]);
             }
         }
+    } else if (menu == SettingsMenuId::LedStrip && !board::kHasLedStrip) {
+        set_translated_label(settings_menu_message, app::TextId::WebLedUnavailable);
     } else if (menu == SettingsMenuId::LedStrip) {
         lv_obj_set_hidden(settings_menu_message, true);
         lv_obj_set_hidden(settings_led_enabled_label, false);
@@ -5873,14 +5937,17 @@ void make_settings_tile(lv_obj_t* grid, const char* symbol, app::TextId title,
     lv_obj_set_size(badge, width, height);
     lv_obj_center(badge);
     lv_obj_set_style_radius(badge, height / 4, 0);
-    lv_obj_set_style_bg_color(badge, lv_color_hex(color), 0);
+    lv_obj_set_style_bg_color(badge, lv_color_hex(panel_ui_color(color)), 0);
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+    settings_badges[static_cast<size_t>(menu)] = {badge, color};
+#endif
     lv_obj_set_style_bg_opa(badge, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(badge, false);
     lv_obj_set_clickable(badge, false);
     lv_obj_t* icon = lv_label_create(badge);
     lv_label_set_text_static(icon, symbol);
     lv_obj_set_style_text_font(icon, &fusionbeat_settings_32, 0);
-    lv_obj_set_style_text_color(icon, lv_color_white(), 0);
+    themed_text(icon, ColorRole::OnPrimary);
     lv_obj_center(icon);
 
     lv_obj_t* caption = make_translated_label(cell, title, ColorRole::Text);
@@ -5927,10 +5994,8 @@ void build_settings_screen() {
                        SettingsMenuId::Bluetooth, 0x176ABA);
     make_settings_tile(settings_pages[0], ui::icon::library_music, TextId::DlnaSettingsLabel,
                        SettingsMenuId::Dlna, 0x128378);
-    if constexpr (board::kHasLedStrip) {
-        make_settings_tile(settings_pages[0], ui::icon::lightstrip, TextId::TileLedStrip,
-                           SettingsMenuId::LedStrip, 0xBE6220);
-    }
+    make_settings_tile(settings_pages[0], ui::icon::lightstrip, TextId::TileLedStrip,
+                       SettingsMenuId::LedStrip, 0xBE6220);
     make_settings_tile(settings_pages[1], ui::icon::language, TextId::LanguageLabel,
                        SettingsMenuId::Language, 0x7652AF);
     make_settings_tile(settings_pages[1], ui::icon::network_manage, TextId::NetworkSettingsLabel,
@@ -9902,8 +9967,12 @@ void apply_boot_theme() {
                                    LV_PART_INDICATOR);
     }
     if (boot_status_label) {
-        lv_obj_set_style_text_color(boot_status_label,
-                                    lv_color_hex(light ? 0x12485D : 0xD8F7FF), 0);
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+        const auto color = theme_color(kPlayerInfoRole);
+#else
+        const auto color = light ? 0x12485D : 0xD8F7FF;
+#endif
+        lv_obj_set_style_text_color(boot_status_label, lv_color_hex(color), 0);
     }
 }
 
@@ -10607,11 +10676,11 @@ void build_player_screen() {
     lv_obj_set_flex_align(source_row, LV_FLEX_ALIGN_SPACE_BETWEEN,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_t* source_name = make_translated_label(
-        source_row, app::TextId::RadioSource, ColorRole::Muted);
+        source_row, app::TextId::RadioSource, kPlayerInfoRole);
     lv_obj_set_style_text_font(source_name, &fusionbeat_font_latin_12, 0);
     bind_value(app::ui_contract::ValueId::SourceName, source_name);
     lv_obj_t* output_name = make_translated_label(
-        source_row, app::TextId::OutputDacAndBluetooth, ColorRole::Muted);
+        source_row, output_text(shown_audio_output), kPlayerInfoRole);
     lv_obj_set_style_text_font(output_name, &fusionbeat_font_latin_12, 0);
     bind_value(app::ui_contract::ValueId::OutputName, output_name);
     if constexpr (kSmallLandscape) {
@@ -10620,7 +10689,7 @@ void build_player_screen() {
         // row from colliding with the source and station counter.
         lv_obj_set_hidden(output_name, true);
     }
-    station_label = make_label(source_row, "0 / 0", ColorRole::Muted);
+    station_label = make_label(source_row, "0 / 0", kPlayerInfoRole);
     lv_obj_set_style_text_font(station_label, &fusionbeat_font_latin_12, 0);
 
     lv_obj_t* title_row = lv_obj_create(details);
@@ -10701,11 +10770,11 @@ void build_player_screen() {
     style_header_button(favorites_list_button);
     render_favorite();
 
-    track_title_label = make_label(details, "", ColorRole::Text);
+    track_title_label = make_label(details, "", kTrackTitleRole);
     lv_obj_set_size(track_title_label, lv_pct(100),
                     kSmallLandscape ? 22 : (kCompactLandscape ? 22 : 24));
     lv_obj_set_style_text_font(track_title_label, &fusionbeat_font_latin_16, 0);
-    themed_text_weight(track_title_label, ColorRole::Text);
+    themed_text_weight(track_title_label, kTrackTitleRole);
     lv_obj_set_style_anim(track_title_label, &metadata_scroll_animation, 0);
     lv_label_set_long_mode(track_title_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
     if constexpr (kSmallLandscape) {
@@ -10770,7 +10839,7 @@ void build_player_screen() {
     lv_obj_set_flex_flow(telemetry_row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(telemetry_row, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    buffer_label = make_label(telemetry_row, "", ColorRole::Muted);
+    buffer_label = make_label(telemetry_row, "", kPlayerInfoRole);
     lv_obj_set_width(buffer_label, kSmallLandscape ? 72 : 92);
     lv_obj_set_style_text_font(buffer_label, &fusionbeat_font_latin_12, 0);
     buffer_bar = lv_bar_create(telemetry_row);
@@ -10828,7 +10897,7 @@ void build_player_screen() {
     lv_obj_set_flex_align(audio_info_row, LV_FLEX_ALIGN_START,
                           LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_scrollable(audio_info_row, false);
-    audio_info_label = make_label(audio_info_row, "--", ColorRole::Muted);
+    audio_info_label = make_label(audio_info_row, "--", kPlayerInfoRole);
     lv_obj_set_height(audio_info_label, kSmallLandscape ? 17 :
                       (kCompactLandscape ? 16 : 18));
     lv_obj_set_flex_grow(audio_info_label, 1);
@@ -11900,6 +11969,12 @@ void apply_event(const app::UiEvent& event) {
                            images_ready;
             images_ready = ui::setSourceFallbacksInverted(display_inverted) &&
                            images_ready;
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+            for (const auto& badge : settings_badges) {
+                if (badge.object)
+                    lv_obj_set_style_bg_color(badge.object, lv_color_hex(panel_ui_color(badge.color)), 0);
+            }
+#endif
             apply_theme(current_theme);
         }
         lv_obj_invalidate(lv_screen_active());

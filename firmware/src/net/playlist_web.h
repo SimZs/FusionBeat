@@ -74,7 +74,7 @@ private:
         uint32_t generation = 0;
         app::Playback playback = app::Playback::Stopped;
         app::ui_contract::MediaSource source = app::ui_contract::MediaSource::Web;
-        app::ui_contract::AudioOutput output = app::ui_contract::AudioOutput::DacAndBluetooth;
+        app::ui_contract::AudioOutput output = kDefaultAudioOutput;
         app::ui_contract::RepeatMode repeat = app::ui_contract::RepeatMode::Off;
         uint16_t station_number = 0;
         uint16_t station_total = 0;

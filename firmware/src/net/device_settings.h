@@ -4,11 +4,16 @@
 #include <cstdint>
 
 #include "app/model.h"
+#include "hal/hardware_config.h"
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 
 namespace net {
+
+inline constexpr auto kDefaultAudioOutput = board::kHasBluetooth
+    ? app::ui_contract::AudioOutput::DacAndBluetooth
+    : app::ui_contract::AudioOutput::DacOnly;
 
 struct DeviceSettingsSnapshot {
     app::LanguageIndex language_index = app::kHungarianLanguage;
@@ -20,7 +25,7 @@ struct DeviceSettingsSnapshot {
     int bt_trim_db = 0;
     uint8_t volume_percent = app::kDefaultVolumePercent;
     app::ui_contract::AudioOutput audio_output =
-        app::ui_contract::AudioOutput::DacAndBluetooth;
+        kDefaultAudioOutput;
     app::ui_contract::ClockFormat clock_format =
         app::ui_contract::ClockFormat::LocaleDefault;
     uint8_t display_brightness_percent = 100;
@@ -106,7 +111,7 @@ private:
     int bt_trim_db_ = 0;
     std::atomic<uint8_t> volume_percent_{app::kDefaultVolumePercent};
     std::atomic<app::ui_contract::AudioOutput> audio_output_{
-        app::ui_contract::AudioOutput::DacAndBluetooth};
+        kDefaultAudioOutput};
     app::ui_contract::ClockFormat clock_format_ =
         app::ui_contract::ClockFormat::LocaleDefault;
     uint8_t display_brightness_percent_ = 100;

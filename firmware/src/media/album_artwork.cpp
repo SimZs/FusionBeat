@@ -727,6 +727,18 @@ size_t jpegInput(JDEC* decoder, uint8_t* buffer, size_t requested) {
     return count;
 }
 
+// Mild midtone correction for the resistive panel color profile.
+void writeCoverPixel(uint8_t* destination, uint8_t red, uint8_t green, uint8_t blue,
+                     uint8_t alpha, bool inverted) {
+#if FUSIONBEAT_RESISTIVE_PANEL_COLOR_PROFILE
+    if (inverted) {
+        green += (green * (255 - green) + 512) / 1024;
+        blue -= (blue * (255 - blue) + 1024) / 2048;
+    }
+#endif
+    hal::image_color_profile::writeArgb8888(destination, red, green, blue, alpha, inverted);
+}
+
 int jpegOutput(JDEC* decoder, void* bitmap, JRECT* rectangle) {
     auto* session = static_cast<JpegSession*>(decoder->device);
     JpegOutput& output = session->output;
@@ -758,7 +770,7 @@ int jpegOutput(JDEC* decoder, void* bitmap, JRECT* rectangle) {
             const uint8_t blue = rgb[source + 2];
             const size_t destination =
                 (static_cast<size_t>(y) * dimension + x) * 4;
-            hal::image_color_profile::writeArgb8888(
+            writeCoverPixel(
                 output.frame->pixels + destination,
                 red, green, blue, 0xff, hal::displayInverted());
         }
@@ -884,7 +896,7 @@ media::ArtworkFrame* decodePng(const uint8_t* data, size_t size,
             const uint8_t red = source[x * 4];
             const uint8_t green = source[x * 4 + 1];
             const uint8_t blue = source[x * 4 + 2];
-            hal::image_color_profile::writeArgb8888(
+            writeCoverPixel(
                 destination + x * 4U, red, green, blue,
                 source[x * 4 + 3], hal::displayInverted());
         }

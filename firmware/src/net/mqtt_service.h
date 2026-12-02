@@ -48,7 +48,7 @@ private:
         app::Playback playback = app::Playback::Stopped;
         app::ui_contract::MediaSource source = app::ui_contract::MediaSource::Web;
         app::ui_contract::AudioOutput output =
-            app::ui_contract::AudioOutput::DacAndBluetooth;
+            kDefaultAudioOutput;
         app::ui_contract::RepeatMode repeat = app::ui_contract::RepeatMode::Off;
         app::ClockTtsSettings clock_tts{};
         app::LedStripSettings led_strip{};
