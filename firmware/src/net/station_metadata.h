@@ -10,7 +10,7 @@ struct ExternalMetadataSource {
     const char* referer = nullptr;
 };
 
-// Explicit fifth-column ID, or a legacy fallback for the three previously supported stations.
+// An empty fifth-column ID selects the metadata embedded in the stream.
 ExternalMetadataSource externalMetadataSource(const Station& station);
 
 // Optional, bounded HTTPS lookup. Failure must never affect audio playback.

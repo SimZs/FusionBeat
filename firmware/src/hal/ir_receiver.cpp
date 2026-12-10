@@ -150,10 +150,10 @@ bool IrReceiver::received(rmt_channel_handle_t, const rmt_rx_done_event_data_t* 
 bool IrReceiver::decode(const rmt_symbol_word_t* symbols, size_t count, IrFrame& frame) {
     frame = {};
     frame.symbol_count = static_cast<uint16_t>(std::min<size_t>(count, UINT16_MAX));
-    if (!symbols || count == 0) return false;
+    if (!symbols || count < 2) return false;
 
     // NEC repeat: 9 ms mark, 2.25 ms space and a final 560 us mark.
-    if (count >= 2 && nearDuration(symbols[0].duration0, 9000) &&
+    if (count <= 4 && nearDuration(symbols[0].duration0, 9000) &&
         nearDuration(symbols[0].duration1, 2250) &&
         nearDuration(symbols[1].duration0, 560)) {
         frame.protocol = IrProtocol::Nec;
@@ -162,7 +162,8 @@ bool IrReceiver::decode(const rmt_symbol_word_t* symbols, size_t count, IrFrame&
     }
 
     // NEC and extended NEC: header plus 32 least-significant-bit-first symbols.
-    if (count >= 33 && nearDuration(symbols[0].duration0, 9000) &&
+    const bool samsung = nearDuration(symbols[0].duration0, 4500);
+    if (count >= 33 && (samsung || nearDuration(symbols[0].duration0, 9000)) &&
         nearDuration(symbols[0].duration1, 4500)) {
         uint32_t raw = 0;
         bool valid = true;
@@ -183,7 +184,8 @@ bool IrReceiver::decode(const rmt_symbol_word_t* symbols, size_t count, IrFrame&
         const uint8_t command = (raw >> 16) & 0xff;
         const uint8_t inverse_command = (raw >> 24) & 0xff;
         if (valid && static_cast<uint8_t>(command ^ inverse_command) == 0xff) {
-            frame.protocol = static_cast<uint8_t>(address ^ inverse_address) == 0xff
+            if (samsung) frame.legacy_hash = normalizedHash(symbols, count);
+            frame.protocol = !samsung && static_cast<uint8_t>(address ^ inverse_address) == 0xff
                 ? IrProtocol::Nec : IrProtocol::NecExtended;
             frame.code = raw;
             return true;

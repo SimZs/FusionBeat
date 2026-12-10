@@ -4,41 +4,59 @@
 
 ## Első telepítés
 
-1. Csomagold ki a teljes kiadást egy mappába. A `tools` és a `firmware` egymás mellett legyen.
+1. Csomagold ki a teljes kiadást egy mappába. A `tools` és a `firmware` mappa egymás mellé kerüljön.
 2. Indítsd el a `tools/FusionBeatInstaller.exe` programot. A telepítő automatikusan megtalálja a mellékelt firmware-forrást. Ha máshová tetted, a **File → Firmware folder** menüben jelölheted ki az adott kiadás `firmware` mappáját.
-3. Az első fordítás automatikusan letölti a Python és PlatformIO környezetet, majd az ESP32-S3 fordítóeszközeit. Ehhez internetkapcsolat, több GB szabad lemezterület és idő kell. A **Build → Prepare build environment** menüponttal a Python és a PlatformIO letöltését előre is elindíthatod. Később a program a saját Windows-fiókodban tárolt eszközöket használja.
-4. Válaszd ki a rádiód kijelzőjét és érintésvezérlőjét. Normal módban add meg a bekötésed szerinti GPIO-kat, és kapcsold ki a hiányzó perifériákat. Opcionálisan választhatsz másodlagos nyelvet és névnaptárat. Az angol nyelv be van építve. A **Setup WiFi** gombbal előre megadhatod a hálózatodat. Frissítéskor kikapcsolt **Full erase** mellett is hozzáadhatsz hálózatot vagy módosíthatod a jelszavát. Üres lista esetén a telepítő kihagyja a Wi-Fi-adatok írását.
-5. Ha először csak kipróbálnád a fordítást, válaszd a **Build firmware** gombot. A kész csomag a `%USERPROFILE%\.fusionbeat\builds` mappába kerül. Ehhez még nem kell rádió.
-6. Telepítéshez csatlakoztasd a rádiót USB-adatkábellel, és válaszd ki a COM-portját. A **Full erase** teljesen törli a rádiót, a lejátszási listával és a beállításokkal együtt. Tiszta első telepítéskor használd. A beállításaid megtartásához frissítés előtt kapcsold ki.
+3. Az első fordításkor a telepítő automatikusan letölti a Pythont és a PlatformIO-t, majd az ESP32-S3 fordítóeszközeit. Ehhez internetkapcsolat, több GB szabad lemezterület és idő kell. A **Build → Prepare build environment** menüponttal a Python és a PlatformIO letöltését előre is elindíthatod. Később a program a saját Windows-fiókodban tárolt eszközöket használja.
+4. Válaszd ki a rádiód kijelzőjét és érintésvezérlőjét. A **Normal** módban add meg a bekötéshez használt GPIO-k számát, és kapcsold ki azokat a perifériákat, amelyeket nem építettél be. Opcionálisan választhatsz másodlagos nyelvet és névnaptárat. Az angol nyelv be van építve. A **Setup WiFi** gombbal előre megadhatod a hálózatodat. Frissítéskor kikapcsolt **Full erase** mellett is hozzáadhatsz hálózatot vagy módosíthatod a jelszavát. Üres lista esetén a telepítő kihagyja a Wi-Fi-adatok írását. A [**Skin**](../tools/skins/README.hu.md) mezőben választhatsz a rendelkezésre álló megjelenések között. A telepítő induláskor a `tools/skins` mappából olvassa a választékot. Érintésvezérlő nélküli profilon a főképernyő alsó gombsora helyén sztereó VU-méter jelenik meg.
+5. Ha először csak kipróbálnád a fordítást, válaszd a **Build firmware** gombot. A lefordított csomag a `%USERPROFILE%\.fusionbeat\builds` mappába kerül. Ehhez még nem kell rádió.
+6. Telepítéshez csatlakoztasd a rádiót USB-adatkábellel, és válaszd ki a COM-portját. A **Full erase** teljesen törli a rádiót, a lejátszási listával és a beállításokkal együtt. Első, tiszta telepítéshez használd. A beállításaid megtartásához frissítés előtt kapcsold ki!
 7. A **Build + upload** lefordítja és feltölti a firmware-t. Egy korábban elkészült, azonos hardverhez való csomagot a **Build → Install existing build package…** menüponttal telepíthetsz. Itt a `build-manifest.json` fájlt tartalmazó mappát válaszd. A részletes súgót az **F1** nyitja meg.
 
-## Guition NV3041A + GT911
+## Guition JC4827W543C (NV3041A és GT911)
 
-A 480×272-es profil a 16 MB flashsel és 8 MB PSRAM-mal szerelt, módosított Guition JC4827W543 panelhez készült. A kijelző négy QSPI-adatvonalat használ, az érintő I²C-n, a microSD külön SPI-buszon működik. Az infravevő kimenete a GPIO7-re, a WS2812 adatbemenete a GPIO15-re kerül. A power gombot a GPIO16 és a GND közé kösd. Tiszta telepítés után a LED-szalag kikapcsolva indul.
+A 480×272-es profil a 16 MB flashmemóriával és 8 MB PSRAM-mal szerelt, [módosított Guition JC4827W543C panelhez](Boards/JC4827W543C.hu.md) készült. A kijelző négy QSPI-adatvonalat használ, az érintővezérlő I²C-n, a microSD külön SPI-buszon működik. Az infravevő kimenete a GPIO7-re, a WS2812 adatbemenete a GPIO15-re kerül. A bekapcsológombot a GPIO16 és a GND közé kösd. Tiszta telepítés után a LED-szalag kikapcsolva indul.
 
-A profil egy MCP23017-re kötött enkódert tartalmaz. A bővítő címe 0x20, az INTA a GPIO6-ra megy. Az A, B és gomb jelek rendre a GPA0, GPA1 és GPA2 lábakra kerülnek. Ha nincs bővítő a panelen, kapcsold ki a **Rotary encoder** opciót.
+A profil egy MCP23017-re kötött enkódert tartalmaz. A bővítő címe `0x20`, az INTA kimenete a GPIO6-ra csatlakozik. Az enkóder A jelét a GPA0-ra, a B jelét a GPA1-re, a nyomógombját pedig a GPA2-re kösd. Ha nincs bővítő a panelen, kapcsold ki a **Rotary encoder** opciót.
 
-## Egy adatvonalas SPI-kijelző bekötése
+## SPI-kijelző bekötése közös adatbuszra
 
-A kijelző **SDO** (más néven **LCD MISO** vagy **TFT MISO**) lábát hagyd szabadon. A FusionBeat a MOSI vonalon küldi a képet a kijelzőre. Egyes modulok az SDO lábukkal zavarhatják az osztott buszon az érintés vagy az SD-kártya olvasását.
+A kijelző **SDO** (más néven **LCD MISO** vagy **TFT MISO**) lábát hagyd szabadon. A FusionBeat a MOSI-vonalon küldi a képet a kijelzőre. Egyes modulok az SDO lábukkal zavarhatják az osztott buszon az érintés vagy az SD-kártya olvasását.
 
-Ha az XPT2046 és az SD-kártya közös SPI buszt használ, az érintővezérlő **T_DO** és a kártya **SD MISO** (DO) lábát ugyanarra az ESP32-bemenetre kösd. Ennek a GPIO-számát add meg a **Touch controller** és az **SD card** alatt. Az SCK és a MOSI közös lehet, a három eszköz CS lábához külön GPIO kell. Az FT6x36 érintővezérlő I²C-n kommunikál.
+Ha az XPT2046 és az SD-kártya közös SPI-buszt használ, az érintővezérlő **T_DO** és a kártya **SD MISO** (DO) lábát ugyanarra az ESP32-bemenetre kösd. Ennek a GPIO-számát add meg a **Touch controller** és az **SD card** alatt. Az SCK és a MOSI közös lehet, a három eszköz CS-lábához külön GPIO kell. Az FT6x36 érintővezérlő I²C-n kommunikál.
 
 ## DAC és MCLK
 
-A **DAC and amplifier → MCLK GPIO (optional)** mezőbe annak a szabad ESP-kimenetnek a számát írd, amelyet a DAC MCLK lábára kötöttél. A CS4344-hez a DATA az SDIN-re, a BCLK a DEM/SCLK-ra, az LRCK az LRCK-ra, az MCLK az MCLK-ra csatlakozik. A firmware a mintavételi frekvenciához igazítja az órajelet. Háromvezetékes PCM5102A-modulnál hagyd üresen a mezőt. A `-1` is kikapcsolt állapotot jelent.
+A **DAC and amplifier → MCLK GPIO (optional)** mezőbe annak a szabad ESP-kimenetnek a számát írd, amelyet a DAC MCLK-lábára kötöttél. CS4344 esetén az ESP DATA jelét a DAC SDIN lábára, a BCLK-t a DEM/SCLK-ra, az LRCK-t az LRCK-ra, az MCLK-t pedig az MCLK-ra kösd. A firmware a mintavételi frekvenciához igazítja az órajelet. Háromvezetékes PCM5102A-modulnál hagyd üresen a mezőt. A `-1` is kikapcsolt állapotot jelent.
 
 ## Állomások kezelése
 
-- A `tools/FusionBeatStationManager.exe` a lejátszási listák és az állomáslogók kezelésére szolgál.
-- A `tools/MyOnlineRadioIdLookup.exe` keresőmezőjébe írd be például, hogy **petőfi**, majd nyomj Entert. Jelölj ki egy találatot, és válaszd az **ID másolása** gombot. Az azonosítót a Station Managerben a megfelelő adó MyOnlineRadio mezőjébe illesztheted. A kereső a magyar MyOnlineRadio állomáslinkjeit is elfogadja.
+- A `tools/FusionBeatStationManager.exe` a lejátszási listák és az állomáslogók kezelésére szolgál. [Részletes bemutató](../tools/stationmanager_readme.hu.md)
+- A `tools/MyOnlineRadioIdLookup.exe` keresőmezőjébe írd be például, hogy **petőfi**, majd nyomj Entert. Jelölj ki egy találatot, és válaszd az **Copy ID** gombot. Az azonosítót a WebUI **Playlist editor** felületén illeszd a megfelelő adó MyOnlineRadio mezőjébe. A kereső a magyar MyOnlineRadio állomáslinkjeit is elfogadja. A funkció a hiányos, vagy üres META adatok pótlására szolgál (pl.: Petőfi rádió, Retró rádió, Rádió1, stb.)
 
 ## Enkóderek és nyomógombok
 
-A **Rotary encoder 1** és **Rotary encoder 2** részekben külön állítható a bekötés. Az `ec11` közvetlen ESP GPIO-t, az `mcp23017` a bővítő lábát jelenti. A Bluetooth-csatlakozó újrafelhasználásához kapcsold ki a profil Bluetooth-modulját.
+A **Rotary encoder 1** és **Rotary encoder 2** részekben külön állítható a bekötés. Az `ec11` beállítással az enkódert közvetlenül az ESP GPIO-lábaira, az `mcp23017` beállítással pedig a bővítőre kötheted. A Bluetooth-csatlakozó újrafelhasználásához kapcsold ki a profil Bluetooth-modulját.
 
-A **Panel buttons** alatt minden gombhoz választhatsz bekötést. Az `off` kikapcsolja az adott gombot. A **Shared MCP23017** résznél egyszer kell megadni a címet és az INTA vezeték ESP GPIO-ját. Az A0–A6 lábszáma 0–6, a B0–B6 lábszáma 8–14. Az enkóder közös pontja és a gombok másik érintkezője GND-re kerül. A belső felhúzást a firmware kapcsolja be.
+A **Panel buttons** alatt minden gombhoz választhatsz bekötést. Az `off` kikapcsolja az adott gombot. A **Shared MCP23017** résznél egyszer kell megadni a címet és az INTA vezetékhez használt ESP GPIO-láb számát. Az A0–A6 lábszáma 0–6, a B0–B6 lábszáma 8–14. Az enkóder közös pontja és a gombok másik érintkezője GND-re kerül. A belső felhúzást a firmware kapcsolja be.
 
 A második enkóder a főképernyőről megnyitja a lejátszási listát. Tekerd a kívánt sorra, majd nyomd meg az állomás vagy zeneszám kiválasztásához. Böngészés közben az aktuális lejátszás folytatódik.
 
-A teljes Guition-kiosztást az **Open profile…** gombbal töltheted be az [NV3041A mintaprofilból](../examples/nv3041a-two-encoders.json). Az első enkóder az A0–A2, a második az A3–A5 lábakon van. A PLAY az A6-ra, a többi gomb sorrendben a B0–B6 lábakra kerül.
+## Akkumulátormérés és töltöttségjelzés
+
+Ha a rádió saját akkumulátorának töltöttségét is szeretnéd látni, a telepítő **Battery measurement** részében kapcsold be az **Enabled** opciót. Az akkumulátor feszültségét ellenállásosztón keresztül vezesd az ESP32-S3 analóg bemenetére.
+
+- **ADC GPIO** – annak az analóg bemenetnek a GPIO-száma, amelyre a két ellenállás közös pontját kötötted.
+- **Top resistor (ohm)** – az akkumulátor pozitív pólusa és a mérési pont közötti ellenállás értéke ohmban.
+- **Bottom resistor (ohm)** – a mérési pont és a GND közötti ellenállás értéke ohmban.
+
+A firmware a mért cellafeszültségből becsüli a töltöttséget (3,2 V-nál 0%, 4,2 V-nál 100%). **Expert** módban az **ADC attenuation** mezőben az analóg bemenet csillapítását állíthatod be. Ha a rádión kijelzett feszültség és a multiméterrel mért akkumulátorfeszültség között állandó eltérést tapasztalsz, a **Voltage offset (mV)** mezőben korrigálhatod.
+
+A főképernyő fejlécében az akkumulátorikon mellett százalékos érték látható. A mellette lévő **forrásikon** mutatja, hogy a három lehetséges kijelzés közül éppen melyiket látod:
+
+| Forrásikon | Melyik akkumulátort mutatja? |
+| --- | --- |
+| Rádió | A rádió saját akkumulátorát. A jelzőre koppintva a töltöttség mellett a mért feszültséget is megnézheted. |
+| Telefon | A csatlakoztatott telefonét, amikor Bluetooth-on a telefonról játszol le zenét a rádión. |
+| Fejhallgató | A csatlakoztatott Bluetooth-fejhallgatóét vagy hangszóróét, amikor arra küldöd a rádió hangját. |
+
+A két Bluetooth-kijelzéshez a csatlakoztatott eszköznek közölnie kell a töltöttségét. Ezek akkor is működnek, ha a rádió saját akkumulátormérése ki van kapcsolva. Ha a helyi és a Bluetooth-eszköz töltöttsége is elérhető, a fejléc öt másodpercenként vált a két érték között.

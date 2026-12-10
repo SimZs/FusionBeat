@@ -1,0 +1,150 @@
+{
+  "format": "fusionbeat-hardware-profile",
+  "version": 1,
+  "name": "FusionBeat ILI9488 + XPT2046 resistive hardware",
+  "target": {
+    "id": "esp32-s3-devkitc1-n16r8",
+    "flash_mb": 16,
+    "psram_mb": 8,
+    "build_environment": "esp32-s3-ili9488-xpt2046"
+  },
+  "display": {
+    "driver": "ili9488",
+    "width": 480,
+    "height": 320,
+    "spi_host": 2,
+    "sck_gpio": 12,
+    "mosi_gpio": 11,
+    "cs_gpio": 18,
+    "dc_gpio": 10,
+    "reset_gpio": -1,
+    "backlight_gpio": 14,
+    "backlight_active_high": true,
+    "backlight_pwm_hz": 4500,
+    "spi_clock_hz": 40000000,
+    "draw_lines": 12,
+    "invert_colors": true,
+    "madctl": 32,
+    "theme_polarity_inverted": true
+  },
+  "i2c": {
+    "port": 0,
+    "sda_gpio": 8,
+    "scl_gpio": 9,
+    "internal_pullups": true
+  },
+  "touch": {
+    "enabled": true,
+    "driver": "xpt2046",
+    "reset_gpio": 42,
+    "interrupt_gpio": 41,
+    "i2c_address": 56,
+    "i2c_clock_hz": 400000,
+    "share_display_spi": true,
+    "cs_gpio": 42,
+    "miso_gpio": 13,
+    "spi_clock_hz": 2500000,
+    "pressure_threshold": 200,
+    "raw_x_min": 400,
+    "raw_x_max": 3800,
+    "raw_y_min": 400,
+    "raw_y_max": 3800,
+    "swap_xy": true,
+    "invert_x": false,
+    "invert_y": false
+  },
+  "encoder": {
+    "enabled": true,
+    "a_gpio": 6,
+    "b_gpio": 4,
+    "button_gpio": 5,
+    "steps_per_detent": 4,
+    "direction": -1,
+    "long_press_ms": 700
+  },
+  "power_button": {
+    "enabled": true,
+    "gpio": 1,
+    "active_low": true,
+    "debounce_ms": 35
+  },
+  "infrared": {
+    "enabled": true,
+    "gpio": 17,
+    "active_low": true,
+    "rmt_resolution_hz": 1000000
+  },
+  "rtc": {
+    "enabled": true,
+    "driver": "ds3231",
+    "i2c_address": 104,
+    "i2c_clock_hz": 100000
+  },
+  "audio": {
+    "enabled": true,
+    "driver": "pcm5102a",
+    "data_gpio": 38,
+    "bclk_gpio": 21,
+    "lrck_gpio": 47
+  },
+  "amplifier": {
+    "enabled": true,
+    "power_gpio": 2,
+    "active_high": true,
+    "startup_ms": 30,
+    "hold_ms": 1000
+  },
+  "sd": {
+    "enabled": true,
+    "share_display_spi": true,
+    "spi_host": 2,
+    "sck_gpio": 12,
+    "mosi_gpio": 11,
+    "miso_gpio": 13,
+    "cs_gpio": 39,
+    "spi_clock_hz": 4000000,
+    "scan_max_depth": 8
+  },
+  "bluetooth": {
+    "enabled": true,
+    "driver": "fsc-bt1058",
+    "uart_port": 2,
+    "uart_tx_gpio": 45,
+    "uart_rx_gpio": 46,
+    "uart_baud": 115200,
+    "i2s_port": 1,
+    "i2s_bclk_gpio": 7,
+    "i2s_lrck_gpio": 15,
+    "i2s_rx_data_gpio": 40,
+    "i2s_tx_data_gpio": 16,
+    "i2s_sample_rate": 48000,
+    "i2s_bits": 16,
+    "i2s_sample_shift": 0
+  },
+  "led_strip": {
+    "enabled": true,
+    "gpio": 48,
+    "default_count": 1,
+    "max_count": 144,
+    "grb_order": true,
+    "default_enabled": false,
+    "default_brightness": 60
+  },
+  "battery": {
+    "enabled": false,
+    "adc_gpio": 3,
+    "divider_top_ohm": 33000,
+    "divider_bottom_ohm": 100000,
+    "attenuation": "ADC_ATTEN_DB_12",
+    "voltage_offset_mv": 0
+  },
+  "assets": {
+    "user_language": null,
+    "namedays": null,
+    "skin": "builtin"
+  },
+  "metadata": {
+    "description": "ILI9488 with XPT2046 resistive touch and SD on the shared SPI bus.",
+    "menu_label": "ILI9488 + XPT2046 · 480×320"
+  }
+}

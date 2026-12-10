@@ -360,7 +360,9 @@ bool startsWithField(const uint8_t* data, size_t length, const char* field,
     return true;
 }
 
-bool parseVorbisComments(const uint8_t* data, size_t length,
+} // namespace
+
+bool audio::parseVorbisComments(const uint8_t* data, size_t length,
                          audio::LocalMetadata& metadata) {
     if (!data || length < 8) return false;
     size_t position = 0;
@@ -399,6 +401,8 @@ bool parseVorbisComments(const uint8_t* data, size_t length,
     }
     return !metadata.empty();
 }
+
+namespace {
 
 void parseFlac(FILE* file, uint64_t file_size, uint64_t offset,
                audio::LocalMetadata& metadata) {

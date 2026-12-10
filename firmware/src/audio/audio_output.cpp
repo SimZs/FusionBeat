@@ -591,6 +591,8 @@ void AudioOutput::run() {
                                             0.0f, 100.0f);
             app::UiEvent event{};
             event.kind = app::UiEventKind::AudioLevelChanged;
+            event.audio_left = ledLevelLeft();
+            event.audio_right = ledLevelRight();
             event.audio_level = static_cast<uint8_t>(visual + 0.5f);
             app::post_ui(event);
             level_absolute_sum = 0;

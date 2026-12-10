@@ -100,6 +100,7 @@ bool validate(const Bindings& bindings, const app::ui_contract::Capabilities& ca
     for (size_t i = 0; i < bindings.controls.size(); ++i) {
         const auto control = static_cast<ControlId>(i);
         bool required = true;
+        if (control == ControlId::Shuffle || control == ControlId::Repeat) required = capabilities.touch;
         if (control == ControlId::OpenWeather) required = capabilities.weather;
         if (required && missing(bindings.controls[i].empty(), BindingKind::Control, i,
                                 kControlNames[i], issue)) return false;
@@ -108,6 +109,7 @@ bool validate(const Bindings& bindings, const app::ui_contract::Capabilities& ca
     for (size_t i = 0; i < bindings.values.size(); ++i) {
         const auto value = static_cast<ValueId>(i);
         bool required = true;
+        if (value == ValueId::ShuffleState || value == ValueId::RepeatState) required = capabilities.touch;
         if (required && missing(bindings.values[i].empty(), BindingKind::Value, i,
                                 kValueNames[i], issue)) return false;
     }

@@ -251,7 +251,7 @@ private:
     void sourceRelayRun();
     uint32_t sourceBufferedFrames() const;
     bool popSourcePcm(int16_t* output, size_t output_frames,
-                      uint32_t step_q16, uint32_t& phase_q16);
+                      bool native_rate, uint32_t step_q16, uint32_t& phase_q16, int& applied_slip);
     void finishSettingsOperation(bool success);
     bool queueSettingsOperation(SettingsOperation operation);
     void clearMediaUnlocked();
@@ -285,6 +285,7 @@ private:
     std::atomic<uint32_t> source_input_rate_{48000};
     std::atomic<uint32_t> source_rate_revision_{0};
     int16_t* source_pcm_ring_ = nullptr;
+    std::atomic<uint32_t> source_dropped_frames_{0};
     std::atomic<uint32_t> source_pcm_write_frame_{0};
     std::atomic<uint32_t> source_pcm_read_frame_{0};
     uint8_t startup_probe_step_ = 0;

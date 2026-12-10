@@ -1,7 +1,7 @@
 #include "hal/spi_tft_display.h"
 #include "hal/hardware_config.h"
 
-#if !defined(FUSIONBEAT_DISPLAY_NV3041A)
+#if !defined(FUSIONBEAT_DISPLAY_NV3041A) && !defined(FUSIONBEAT_DISPLAY_AXS15231B)
 
 #include "hal/display_profile.h"
 #include "hal/shared_spi_lock.h"

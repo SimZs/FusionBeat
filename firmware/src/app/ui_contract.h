@@ -178,6 +178,7 @@ struct Capabilities {
     bool battery = false;
     bool usb_audio = false;
     bool weather = true;
+    bool touch = true;
 };
 
 struct ClockState {

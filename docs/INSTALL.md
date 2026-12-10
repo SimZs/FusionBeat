@@ -2,22 +2,61 @@
 
 [Magyar](INSTALL.hu.md) · [Back to FusionBeat](../README.md)
 
-1. Download the repository using **Code → Download ZIP** and extract it, or clone it with Git. Keep the sibling folders `tools` and `firmware` together.
-2. Run `tools/FusionBeatInstaller.exe`. It finds the firmware beside the tools folder. If you have moved it, select the release’s `firmware` folder under **File → Firmware folder**.
-3. The first build downloads Python, PlatformIO and the ESP32-S3 toolchain. Allow time, internet access and several GB of free space. To start setup in advance, use **Build → Prepare build environment**.
-4. Choose your display and touch controller. In **Normal** mode, enter the GPIO numbers from your wiring and turn off peripherals you have not fitted. English is built in. Choose an optional second language and name-day calendar as desired.
-5. Use **Setup WiFi** to enter a network before flashing, or use the radio’s access-point setup screen on first boot. You can also update Wi-Fi credentials on a later upload with **Full erase** off. An empty installer network list leaves saved networks alone.
-6. To test the build before connecting a radio, click **Build firmware**. Finished packages are saved in `%USERPROFILE%\.fusionbeat\builds`.
-7. Connect the radio with a USB data cable and choose its COM port. For a clean first installation select **Full erase**. **This deletes the device’s settings and playlist.** Leave it off for an update that should retain your data. Choose **Build + upload**.
-8. To install a package already built for the same hardware, use **Build → Install existing build package…** and choose the folder containing `build-manifest.json`. Press **F1** for installer help.
+## First installation
 
-## Hardware notes
+1. Extract the complete release into one folder. Keep the `tools` and `firmware` folders side by side.
+2. Run `tools/FusionBeatInstaller.exe`. The installer finds the bundled firmware source automatically. If you moved it, use **File → Firmware folder** to select the release’s `firmware` folder.
+3. On the first build, the installer downloads Python, PlatformIO and the ESP32-S3 build tools. Allow time for the downloads and have an internet connection and several GB of free disk space available. To prepare Python and PlatformIO in advance, choose **Build → Prepare build environment**. Subsequent builds reuse the tools stored under your Windows account.
+4. Select your display and touch controller. In **Normal** mode, enter the GPIO numbers for your wiring and disable any peripherals you have not installed. English is built in. You can select a second language and a name-day calendar. Use **Setup WiFi** to enter network credentials in advance. You can add a network or change its password during an update with **Full erase** turned off. Leaving the list empty skips the Wi-Fi settings write. Choose a [**Skin**](../tools/skins/README.md) from the list loaded from `tools/skins` at startup. On profiles without touch, a stereo VU meter takes the place of the player buttons at the bottom of the main screen.
+5. To try a build without a radio connected, choose **Build firmware**. The resulting package is saved in `%USERPROFILE%\.fusionbeat\builds`.
+6. For installation, connect the radio with a USB data cable and select its COM port. **Full erase** clears the radio, including its playlist and settings. Use it for a clean first installation. Turn it off when updating to keep your settings.
+7. Choose **Build + upload** to compile and flash the firmware. To install a package already built for the same hardware, choose **Build → Install existing build package…** and select the folder containing `build-manifest.json`. Press **F1** for installer help.
 
-- **Shared SPI bus.** Leave the display’s SDO (LCD MISO or TFT MISO) disconnected. For an XPT2046 and an SD card sharing the bus, connect touch T_DO and SD DO to the same ESP input. Use that GPIO in both installer sections. SCK and MOSI can be shared. Each device needs its own CS. FT6x36 touch uses I²C.
-- **DAC clock.** If your DAC requires MCLK, enter its GPIO under **DAC and amplifier → MCLK GPIO (optional)**. For a three-wire PCM5102A module, leave it blank.
-- **Modified Guition JC4827W543.** The NV3041A uses QSPI, the GT911 uses I²C, and the SD slot has a separate SPI bus. The profile assigns IR to GPIO7, WS2812 data to GPIO15, and the power button between GPIO16 and GND.
-- **Encoders and buttons.** Choose direct GPIO or MCP23017 per input. Connect encoder common and the other side of each button to GND. The firmware enables the pull-ups. The Guition example uses address 0x20 and INTA on GPIO6. The first encoder uses GPA0–GPA2 and the second uses GPA3–GPA5. Open the [two-encoder example](../examples/nv3041a-two-encoders.json) with **Open profile…**. Disable absent hardware, including Bluetooth if you reuse its connector for an encoder.
+## Guition JC4827W543C (NV3041A and GT911)
 
-## Station tools
+The 480 × 272 profile is for the [modified Guition JC4827W543C](Boards/JC4827W543C.md) with 16 MB of flash and 8 MB of PSRAM. The display uses four QSPI data lines, touch uses I²C, and the microSD slot uses a separate SPI bus. Connect the IR receiver output to GPIO7, the WS2812 data input to GPIO15, and the power button between GPIO16 and GND. The LED strip starts switched off after a clean installation.
 
-Use `tools/FusionBeatStationManager.exe` for playlists and station logos. In `tools/MyOnlineRadioIdLookup.exe`, search for a station name or paste a Hungarian MyOnlineRadio station link. Copy the matching ID to the station’s MyOnlineRadio field in Station Manager.
+The profile includes one encoder on an MCP23017 at address `0x20`, with INTA connected to GPIO6. Connect encoder A to GPA0, B to GPA1 and the push button to GPA2. If the board has no expander, disable **Rotary encoder**.
+
+## Wiring an SPI display on a shared bus
+
+Leave the display’s **SDO** pin (also labelled **LCD MISO** or **TFT MISO**) disconnected. FusionBeat sends pixels over MOSI. On some modules the display’s SDO signal can interfere with reads from the touch controller or SD card.
+
+If the XPT2046 and the SD card share an SPI bus, connect touch **T_DO** and card **SD MISO** (DO) to the same ESP32 input. Enter that GPIO under both **Touch controller** and **SD card**. The devices can share SCK and MOSI. Each of the three devices needs its own CS pin. FT6x36 touch uses I²C.
+
+## DAC and MCLK
+
+Under **DAC and amplifier → MCLK GPIO (optional)**, enter the free ESP output connected to your DAC’s MCLK pin. For the CS4344, connect ESP DATA to DAC SDIN, BCLK to DEM/SCLK, LRCK to LRCK and MCLK to MCLK. The firmware adjusts the clock to the sample rate. For a three-wire PCM5102A module, leave the field blank. A value of `-1` also disables MCLK.
+
+## Managing stations
+
+- Use `tools/FusionBeatStationManager.exe` to manage playlists and station logos. [Station Manager guide](../tools/stationmanager_readme.md)
+- In `tools/MyOnlineRadioIdLookup.exe`, search for a station such as **Petőfi**, then press Enter. Select a result, choose **Copy ID**, and paste it into that station’s MyOnlineRadio field in the WebUI **Playlist editor**. The lookup also accepts Hungarian MyOnlineRadio station links. Use it to supply missing or incomplete metadata for stations such as Petőfi Rádió, Retro Rádió and Rádió 1.
+
+## Rotary encoders and push buttons
+
+Configure **Rotary encoder 1** and **Rotary encoder 2** separately. Choose `ec11` for direct ESP GPIO wiring or `mcp23017` for an encoder on the expander. Disable the Bluetooth module in the profile if you reuse its connector for an encoder.
+
+Under **Panel buttons**, select the wiring for each button. Choose `off` to disable a button. Under **Shared MCP23017**, enter the I²C address and the ESP GPIO connected to INTA once for the expander. Pins A0–A6 are numbered 0–6 and B0–B6 are numbered 8–14. Connect encoder common and the other contact of each button to GND. The firmware enables the internal pull-ups.
+
+From the main screen, the second encoder opens the playlist. Turn it to browse and press it to select a station or track. Playback continues while you browse.
+
+## Battery measurement and charge indicators
+
+To display the radio’s battery level, turn on **Enabled** under **Battery measurement**. Feed the battery voltage to the ESP32-S3 analog input through a resistor divider.
+
+- **ADC GPIO** — the analog input connected to the junction of the two resistors.
+- **Top resistor (ohm)** — the resistance between battery positive and the measurement point, in ohms.
+- **Bottom resistor (ohm)** — the resistance between the measurement point and GND, in ohms.
+
+The firmware estimates charge from the measured cell voltage, from 0% at 3.2 V to 100% at 4.2 V. In **Expert** mode, **ADC attenuation** sets the analog input attenuation. If the radio consistently differs from a multimeter reading at the battery, use **Voltage offset (mV)** to correct the difference.
+
+The main screen header shows a battery icon and a percentage. The adjacent source icon identifies the battery being displayed.
+
+| Source icon | Battery shown |
+| --- | --- |
+| Radio | The radio’s own battery. Tap the indicator to see the measured voltage as well as the charge level. |
+| Phone | The connected phone while it streams audio to the radio over Bluetooth. |
+| Headphones | The connected Bluetooth headphones or speaker while the radio sends audio to that device. |
+
+A Bluetooth device must report its battery level for its indicator to appear. Bluetooth reporting also works with local battery measurement disabled. When both readings are available, the header alternates between them every five seconds.

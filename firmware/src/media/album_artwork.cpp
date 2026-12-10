@@ -46,11 +46,13 @@ constexpr unsigned kMaximumJpegDimension = 512;
 constexpr unsigned kArtworkDimension = 136;
 constexpr unsigned kArtworkDetailDimension = 320;
 constexpr uint32_t kWorkerStackBytes = 12 * 1024;
-constexpr UBaseType_t kWorkerPriority = 1;
+// Share spare network-core time with IDLE while downloading or decoding a cover.
+constexpr UBaseType_t kWorkerPriority = tskIDLE_PRIORITY;
 constexpr BaseType_t kWorkerCore = 0;
 constexpr int64_t kRequestDebounceUs = 1500000;
 constexpr int64_t kNetworkWindowUs = 15 * 1000000LL;
 constexpr int64_t kHttpDeadlineUs = 9 * 1000000LL;
+constexpr int64_t kImageDeadlineUs = 45 * 1000000LL;
 constexpr int64_t kMusicBrainzIntervalUs = 1100000LL;
 // Match the already proven external-metadata HTTPS reserve.  The JSON, image
 // and decoder work buffers all live in PSRAM; the separate contiguous-block
@@ -442,7 +444,8 @@ esp_err_t httpEvent(esp_http_client_event_t* event) {
     return ESP_OK;
 }
 
-bool fetch(const char* url, size_t maximum_bytes, Download& response) {
+bool fetch(const char* url, size_t maximum_bytes, Download& response,
+           const std::atomic<uint32_t>* latest = nullptr, uint32_t serial = 0) {
     response = {};
     response.data = static_cast<uint8_t*>(heap_caps_malloc(
         maximum_bytes + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -490,15 +493,20 @@ bool fetch(const char* url, size_t maximum_bytes, Download& response) {
             if (response.status == 200 && content_length >= 0 &&
                 (content_length == 0 ||
                  content_length <= static_cast<int64_t>(maximum_bytes))) {
-                const int64_t deadline = esp_timer_get_time() + kHttpDeadlineUs;
+                const int64_t started = esp_timer_get_time();
+                const int64_t deadline = started + (latest ? kImageDeadlineUs : kHttpDeadlineUs);
+                int64_t progress_deadline = started + kHttpDeadlineUs;
                 while (response.size < maximum_bytes &&
-                       esp_timer_get_time() < deadline) {
+                       esp_timer_get_time() < std::min(deadline, progress_deadline) &&
+                       (!latest || latest->load(std::memory_order_acquire) == serial)) {
                     const int bytes = esp_http_client_read(
                         client, reinterpret_cast<char*>(response.data + response.size),
                         static_cast<int>(std::min<size_t>(
                             2048, maximum_bytes - response.size)));
-                    if (bytes > 0) response.size += static_cast<size_t>(bytes);
-                    else if (bytes == -ESP_ERR_HTTP_EAGAIN) {
+                    if (bytes > 0) {
+                        response.size += static_cast<size_t>(bytes);
+                        progress_deadline = esp_timer_get_time() + kHttpDeadlineUs;
+                    } else if (bytes == -ESP_ERR_HTTP_EAGAIN) {
                         vTaskDelay(pdMS_TO_TICKS(10));
                         continue;
                     } else break;
@@ -507,7 +515,8 @@ bool fetch(const char* url, size_t maximum_bytes, Download& response) {
                         break;
                 }
                 response.data[response.size] = 0;
-                okay = response.size > 0 &&
+                okay = (!latest || latest->load(std::memory_order_acquire) == serial) &&
+                    response.size > 0 &&
                     (content_length <= 0 ||
                      response.size == static_cast<size_t>(content_length) ||
                      esp_http_client_is_complete_data_received(client));
@@ -978,10 +987,16 @@ AlbumArtworkService::~AlbumArtworkService() {
     if (task_) vTaskDeleteWithCaps(task_);
     if (queue_) vQueueDelete(queue_);
     clearCache();
+    heap_caps_free(urls_);
 }
 
 bool AlbumArtworkService::begin() {
     if (queue_) return true;
+    if (!urls_) {
+        urls_ = static_cast<CoverUrl*>(heap_caps_calloc(
+            kCacheEntries + 1, sizeof(CoverUrl), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+        if (!urls_) return false;
+    }
     queue_ = xQueueCreate(1, sizeof(Request));
     if (!queue_) return false;
     if (xTaskCreatePinnedToCoreWithCaps(
@@ -1083,7 +1098,7 @@ bool AlbumArtworkService::requestMetadata(const app::UiEvent& event) {
         std::snprintf(title, sizeof(title), "%s", event.secondary_text);
     } else {
         const char* separator = std::strstr(event.text, " - ");
-        if (!separator) return false;
+        if (!separator) { clearMetadata(event.generation); return false; }
         const size_t artist_length = std::min<size_t>(
             static_cast<size_t>(separator - event.text), sizeof(artist) - 1);
         std::memcpy(artist, event.text, artist_length);
@@ -1092,7 +1107,7 @@ bool AlbumArtworkService::requestMetadata(const app::UiEvent& event) {
     }
     char* trimmed_artist = trim(artist);
     char* trimmed_title = trim(title);
-    if (!trimmed_artist[0] || !trimmed_title[0]) return false;
+    if (!trimmed_artist[0] || !trimmed_title[0]) { clearMetadata(event.generation); return false; }
 
     app::ui_contract::MediaSource source{};
     bool selected = false;
@@ -1112,6 +1127,7 @@ bool AlbumArtworkService::requestMetadata(const app::UiEvent& event) {
     // Never leave the previous track's cover on screen while a new lookup is
     // pending or fails. Web falls back to its station logo; local/BT uses the
     // normal placeholder until a verified cover arrives.
+    web_revision_.store(0, std::memory_order_release);
     restoreFallback(event.generation);
     return enqueue(trimmed_artist, trimmed_title, event.generation, source);
 }
@@ -1156,9 +1172,10 @@ void AlbumArtworkService::taskLoop() {
         if (!current(request)) continue;
         if (request.reset_cache) clearCache();
         if (request.refresh_only) continue;
-        if (ArtworkFrame* cached = cachedFrame(request.identity)) {
-            publishDetail(request, cached);
-            publish(request, cached);
+        if (CacheEntry* cached = cachedFrame(request.identity)) {
+            publishWebCover(request, urls_[cached - cache_]);
+            publishDetail(request, cached->frame);
+            publish(request, cached->frame);
             continue;
         }
         if (wifi_.reducedMode()) continue;
@@ -1171,7 +1188,7 @@ void AlbumArtworkService::taskLoop() {
                 ESP_LOGI(kTag, "album lookup deferred: audio/network reserve busy");
             continue;
         }
-        char cover_url[384]{};
+        char cover_url[kCoverUrlSize]{};
         if (!resolveCoverUrl(request, cover_url, sizeof(cover_url))) {
             if (current(request))
                 rememberNegative(request.identity, kNoMatchCacheUs);
@@ -1188,7 +1205,8 @@ void AlbumArtworkService::taskLoop() {
             releaseArtworkFrame(frame);
             continue;
         }
-        cacheFrame(request.identity, frame);
+        cacheFrame(request.identity, frame, cover_url);
+        publishWebCover(request, cover_url);
         publishDetail(request, frame);
         publish(request, frame);
     }
@@ -1390,7 +1408,7 @@ bool AlbumArtworkService::resolveCoverUrl(const Request& request, char* url,
 ArtworkFrame* AlbumArtworkService::downloadAndDecode(
     const Request& request, const char* url) const {
     Download response{};
-    if (!fetch(url, kMaximumImageBytes, response)) return nullptr;
+    if (!fetch(url, kMaximumImageBytes, response, &latest_serial_, request.serial)) return nullptr;
     const unsigned dimension = kArtworkDetailDimension;
     static constexpr uint8_t png_signature[] =
         {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
@@ -1404,19 +1422,41 @@ ArtworkFrame* AlbumArtworkService::downloadAndDecode(
     return frame;
 }
 
-ArtworkFrame* AlbumArtworkService::cachedFrame(uint64_t identity) {
+uint32_t AlbumArtworkService::webCoverRevision() const {
+    const auto revision = web_revision_.load(std::memory_order_acquire);
+    return revision == latest_serial_.load(std::memory_order_acquire) ? revision : 0;
+}
+
+void AlbumArtworkService::publishWebCover(const Request& request, const char* url) {
+    portENTER_CRITICAL(&context_mux_);
+    if (current(request)) {
+        std::snprintf(urls_[kCacheEntries], kCoverUrlSize, "%s", url);
+        web_revision_.store(request.serial, std::memory_order_release);
+    }
+    portEXIT_CRITICAL(&context_mux_);
+}
+
+bool AlbumArtworkService::copyWebCoverUrl(uint32_t revision, char (&url)[kCoverUrlSize]) const {
+    portENTER_CRITICAL(&context_mux_);
+    const bool available = revision && revision == webCoverRevision();
+    if (available) std::memcpy(url, urls_[kCacheEntries], sizeof(url));
+    portEXIT_CRITICAL(&context_mux_);
+    return available;
+}
+
+AlbumArtworkService::CacheEntry* AlbumArtworkService::cachedFrame(uint64_t identity) {
     for (auto& entry : cache_) {
         if (entry.frame && entry.identity == identity) {
             entry.last_used = ++cache_clock_;
             ESP_LOGI(kTag, "album cache hit: %016llx",
                      static_cast<unsigned long long>(identity));
-            return entry.frame;
+            return &entry;
         }
     }
     return nullptr;
 }
 
-void AlbumArtworkService::cacheFrame(uint64_t identity, ArtworkFrame* frame) {
+void AlbumArtworkService::cacheFrame(uint64_t identity, ArtworkFrame* frame, const char* url) {
     size_t target = 0;
     for (size_t index = 0; index < kCacheEntries; ++index) {
         if (!cache_[index].frame) {
@@ -1426,7 +1466,11 @@ void AlbumArtworkService::cacheFrame(uint64_t identity, ArtworkFrame* frame) {
         if (cache_[index].last_used < cache_[target].last_used) target = index;
     }
     releaseArtworkFrame(cache_[target].frame);
-    cache_[target] = {identity, frame, ++cache_clock_};
+    auto& entry = cache_[target];
+    entry.identity = identity;
+    entry.frame = frame;
+    entry.last_used = ++cache_clock_;
+    std::snprintf(urls_[target], kCoverUrlSize, "%s", url);
 }
 
 bool AlbumArtworkService::negativeCached(uint64_t identity) const {

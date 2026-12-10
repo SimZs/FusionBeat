@@ -927,7 +927,10 @@ bool SdPlayer::consume(DecodeContext& context, const uint8_t* data, size_t lengt
             esp_audio_simple_dec_info_t info{};
             const bool info_ready =
                 esp_audio_simple_dec_get_info(context.decoder, &info) == ESP_AUDIO_ERR_OK;
-            const bool supported_sample_width = info.bits_per_sample == 16 ||
+            const bool packed24 = info.bits_per_sample == 24 &&
+                (context.decoder_type == ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC ||
+                 context.decoder_type == ESP_AUDIO_SIMPLE_DEC_TYPE_WAV);
+            const bool supported_sample_width = info.bits_per_sample == 16 || packed24 ||
                 (context.decoder_type == ESP_AUDIO_SIMPLE_DEC_TYPE_WAV &&
                  info.bits_per_sample == 8);
             if (!info_ready || !supported_sample_width ||
@@ -941,6 +944,10 @@ bool SdPlayer::consume(DecodeContext& context, const uint8_t* data, size_t lengt
             }
             if (!context.format_ready) {
                 info.bitrate = decoderBitrateBps(context.decoder_type, info.bitrate);
+                if (!info.bitrate && context.decoder_type == ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC &&
+                    context.duration_ms && context.file_size) {
+                    info.bitrate = context.file_size * 8000ULL / context.duration_ms;
+                }
                 if (!context.duration_ms && info.bitrate && context.file_size) {
                     context.duration_ms = static_cast<uint32_t>(std::min<uint64_t>(
                         context.file_size * 8000ULL / info.bitrate, UINT32_MAX));
@@ -999,6 +1006,7 @@ bool SdPlayer::consume(DecodeContext& context, const uint8_t* data, size_t lengt
                 }
                 source = context.converted;
             } else {
+                if (packed24) compactPcm24To16(out.buffer, sample_count);
                 source = reinterpret_cast<const int16_t*>(out.buffer);
             }
             // Formats with a safe compressed-frame entry point decode only a

@@ -181,22 +181,25 @@ bool LoudnessProfileStore::update(ui_contract::MediaSource source, uint64_t iden
         xSemaphoreGive(mutex_);
         return false;
     }
-    const LoudnessProfile previous = had_existing ? entries_[existing]
-                                                       : LoudnessProfile{};
     const size_t target = had_existing ? existing : count_++;
     entries_[target] = {source, identity, gain_tenths_db};
-    if (!persistUnlocked(entries_, count_, web_csv_revision_)) {
-        if (had_existing) entries_[target] = previous;
-        else --count_;
-        xSemaphoreGive(mutex_);
-        return false;
-    }
-    ESP_LOGI(kTag, "learned profile saved: source=%u identity=%016llx gain=%+.1f dB",
+    pending_ = true;
+    ESP_LOGI(kTag, "learned profile deferred: source=%u identity=%016llx gain=%+.1f dB",
              static_cast<unsigned>(source),
              static_cast<unsigned long long>(identity),
              static_cast<double>(gain_tenths_db) / 10.0);
     xSemaphoreGive(mutex_);
     return true;
+}
+
+void LoudnessProfileStore::flushPending() {
+    if (!ready()) return;
+    xSemaphoreTake(mutex_, portMAX_DELAY);
+    if (pending_ && persistUnlocked(entries_, count_, web_csv_revision_)) {
+        pending_ = false;
+        ESP_LOGI(kTag, "deferred loudness profiles committed");
+    }
+    xSemaphoreGive(mutex_);
 }
 
 bool LoudnessProfileStore::syncWebPlaylist(uint64_t revision,
@@ -248,6 +251,7 @@ bool LoudnessProfileStore::syncWebPlaylist(uint64_t revision,
         std::memcpy(entries_, updated, updated_count * sizeof(LoudnessProfile));
         count_ = updated_count;
         web_csv_revision_ = revision;
+        pending_ = false;
         ESP_LOGI(kTag, "Web loudness profiles synchronized from CSV: %u, revision=%016llx",
                  static_cast<unsigned>(count),
                  static_cast<unsigned long long>(revision));

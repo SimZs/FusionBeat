@@ -17,14 +17,16 @@ inline constexpr char kWebI18nScript[] = R"FB_I18N_JS('use strict';
   const translateTree=root=>{
     if(root.nodeType===Node.TEXT_NODE){translateText(root);return}
     if(root.nodeType!==Node.ELEMENT_NODE&&root.nodeType!==Node.DOCUMENT_NODE)return;
-    if(root.nodeType===Node.ELEMENT_NODE)for(const name of ['title','placeholder','aria-label']){let value=root.getAttribute(name);if(value){let translated=translateValue(value);if(translated!==value)root.setAttribute(name,translated)}}
+    const translateAttributes=element=>{for(const name of ['title','placeholder','aria-label']){let value=element.getAttribute(name);if(value){let translated=translateValue(value);if(translated!==value)element.setAttribute(name,translated)}}};
+    if(root.nodeType===Node.ELEMENT_NODE)translateAttributes(root);
+    root.querySelectorAll('[title],[placeholder],[aria-label]').forEach(translateAttributes);
     let walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);while(walker.nextNode())translateText(walker.currentNode);
   };
   window.fbTr=source=>translateValue(source);
   const apply=payload=>{
     dictionary=payload.dictionary||Object.create(null);
     signature=`${payload.slot}:${payload.code}`;
-    document.documentElement.lang=payload.code||'en';
+    document.documentElement.lang=payload.code==='cz'?'cs':(payload.code||'en');
     selector.replaceChildren(...(payload.languages||[]).map(language=>new Option(`${flag(language.country)} ${language.name}`,language.slot)));
     selector.value=payload.slot;
     selector.setAttribute('aria-label',translateValue('Nyelv'));

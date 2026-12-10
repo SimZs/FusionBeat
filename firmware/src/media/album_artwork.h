@@ -36,6 +36,9 @@ public:
     AlbumArtworkService& operator=(const AlbumArtworkService&) = delete;
 
     bool begin();
+    uint32_t webCoverRevision() const;
+    static constexpr size_t kCoverUrlSize = 384;
+    bool copyWebCoverUrl(uint32_t revision, char (&url)[kCoverUrlSize]) const;
     // Retained for the UI contract.  Covers are now preloaded at detail size,
     // so opening the overlay never starts a second image download.
     void setDetailVisible(bool visible);
@@ -83,8 +86,9 @@ private:
                          size_t capacity) const;
     ArtworkFrame* downloadAndDecode(const Request& request,
                                     const char* url) const;
-    ArtworkFrame* cachedFrame(uint64_t identity);
-    void cacheFrame(uint64_t identity, ArtworkFrame* frame);
+    CacheEntry* cachedFrame(uint64_t identity);
+    void cacheFrame(uint64_t identity, ArtworkFrame* frame, const char* url);
+    void publishWebCover(const Request& request, const char* url);
     bool negativeCached(uint64_t identity) const;
     void rememberNegative(uint64_t identity, int64_t duration_us);
     void clearCache();
@@ -110,6 +114,9 @@ private:
     char fallback_station_[96]{};
     char current_artist_[96]{};
     char current_title_[96]{};
+    std::atomic<uint32_t> web_revision_{0};
+    using CoverUrl = char[kCoverUrlSize];
+    CoverUrl* urls_ = nullptr;
     uint32_t cache_clock_ = 0;
     static constexpr size_t kCacheEntries = 4;
     static constexpr size_t kNegativeEntries = 8;

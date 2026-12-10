@@ -1488,6 +1488,10 @@ void BluetoothPlayer::pushPcm(const int16_t* stereo, size_t frames,
         source_pcm_ring_[target * 2] = stereo[index * 2];
         source_pcm_ring_[target * 2 + 1] = stereo[index * 2 + 1];
     }
+    if (accepted < frames) {
+        source_dropped_frames_.fetch_add(static_cast<uint32_t>(frames - accepted),
+                                         std::memory_order_relaxed);
+    }
     if (accepted) {
         source_pcm_write_frame_.store(
             write + static_cast<uint32_t>(accepted),
@@ -1504,8 +1508,8 @@ uint32_t BluetoothPlayer::sourceBufferedFrames() const {
 }
 
 bool BluetoothPlayer::popSourcePcm(int16_t* output, size_t output_frames,
-                                   uint32_t step_q16,
-                                   uint32_t& phase_q16) {
+                                   bool native_rate, uint32_t step_q16,
+                                   uint32_t& phase_q16, int& applied_slip) {
     if (!output || !output_frames || !step_q16) return false;
     const uint32_t read =
         source_pcm_read_frame_.load(std::memory_order_relaxed);
@@ -1513,30 +1517,60 @@ bool BluetoothPlayer::popSourcePcm(int16_t* output, size_t output_frames,
         source_pcm_write_frame_.load(std::memory_order_acquire);
     const uint32_t available = std::min<uint32_t>(write - read,
                                                   kSourceRingFrames);
-    const uint64_t final_phase = static_cast<uint64_t>(phase_q16) +
-        static_cast<uint64_t>(step_q16) * (output_frames - 1);
-    const size_t required = static_cast<size_t>(final_phase >> 16) + 2;
-    if (available < required) return false;
-
     constexpr uint32_t mask = kSourceRingFrames - 1;
-    uint64_t phase = phase_q16;
-    for (size_t index = 0; index < output_frames; ++index) {
-        const uint32_t offset = static_cast<uint32_t>(phase >> 16);
-        const uint32_t first = (read + offset) & mask;
-        const uint32_t second = (first + 1) & mask;
-        const int32_t fraction = static_cast<int32_t>((phase >> 8) & 0xff);
-        for (size_t channel = 0; channel < 2; ++channel) {
-            const int32_t a = source_pcm_ring_[first * 2 + channel];
-            const int32_t b = source_pcm_ring_[second * 2 + channel];
-            output[index * 2 + channel] = static_cast<int16_t>(
-                a + (((b - a) * fraction) >> 8));
+    const auto frame = [&](uint32_t offset) {
+        return source_pcm_ring_ + 2 * ((read + offset) & mask);
+    };
+    if (native_rate) {
+        // Independent I2S clocks: outside the deadband consume one extra/fewer
+        // stereo frame, spreading the transition over the block to avoid a click.
+        const int slip = available > kSourceTargetFrames + 2048 ? 1 :
+                         available < kSourceTargetFrames - 2048 ? -1 : 0;
+        const uint32_t consume = static_cast<uint32_t>(output_frames + slip);
+        if (available < consume || consume == 0) return false;
+        applied_slip = slip;
+        if (!slip) {
+            const size_t first = std::min<size_t>(output_frames, kSourceRingFrames - (read & mask));
+            std::memcpy(output, frame(0), first * 2 * sizeof(*output));
+            std::memcpy(output + first * 2, frame(first), (output_frames - first) * 2 * sizeof(*output));
+        } else {
+            for (size_t i = 0; i < output_frames; ++i) {
+                const auto* a = frame(std::min<size_t>(i, consume - 1));
+                const auto* b = frame(slip > 0 ? i + 1 : (i ? i - 1 : 0));
+                for (int ch = 0; ch < 2; ++ch) {
+                    const int weight = static_cast<int>(i + 1);
+                    output[2 * i + ch] = a[ch] + (b[ch] - a[ch]) * weight / static_cast<int>(output_frames);
+                }
+            }
         }
-        phase += step_q16;
+        source_pcm_read_frame_.store(read + consume, std::memory_order_release);
+        phase_q16 = 0;
+        return true;
     }
-    source_pcm_read_frame_.store(
-        read + static_cast<uint32_t>(phase >> 16),
-        std::memory_order_release);
-    phase_q16 = static_cast<uint32_t>(phase & 0xffff);
+
+    const uint64_t end = uint64_t(phase_q16) + uint64_t(step_q16) * output_frames;
+    const uint32_t last = (end - step_q16) >> 16;
+    if (available < std::max<uint32_t>(last + 3, end >> 16)) return false;
+    uint64_t phase = phase_q16;
+    for (size_t i = 0; i < output_frames; ++i, phase += step_q16) {
+        const uint32_t offset = phase >> 16;
+        const auto* prev = frame(offset ? offset - 1 : 0);
+        const auto* left = frame(offset);
+        const auto* right = frame(offset + 1);
+        const auto* next = frame(offset + 2);
+        const float t = (phase & 0xffff) * (1.0f / 65536.0f);
+        for (int ch = 0; ch < 2; ++ch) {
+            const int a = prev[ch], b = left[ch], c = right[ch], d = next[ch];
+            const float sample = b + 0.5f * t * ((c - a) + t * ((2*a - 5*b + 4*c - d)
+                                                          + t * (3*(b - c) + d - a)));
+            output[2*i + ch] = static_cast<int16_t>(std::clamp(sample, -32768.0f, 32767.0f));
+        }
+    }
+    // Keep the left neighbour in the ring for the first interpolation of the next block.
+    const uint32_t whole = end >> 16;
+    const uint32_t release = whole ? whole - 1 : 0;
+    phase_q16 = static_cast<uint32_t>(end - (uint64_t(release) << 16));
+    source_pcm_read_frame_.store(read + release, std::memory_order_release);
     return true;
 }
 
@@ -1551,8 +1585,12 @@ bool BluetoothPlayer::startSourceRelay() {
     source_relay_stop_.store(false, std::memory_order_release);
     source_relay_fault_.store(false, std::memory_order_release);
     source_relay_enabled_.store(true, std::memory_order_release);
+    // Feed the independent BT I2S clock from the audio core. A busy HTTPS
+    // reader on core 0 can otherwise starve TX until the mirror ring overflows.
+    constexpr int relayCore = 1;
+    constexpr int relayPriority = 6; // Above DAC output (5); I2S writes block.
     if (xTaskCreatePinnedToCore(sourceRelayTaskEntry, "bt_source_pcm", 4096,
-                                this, 3, &source_relay_task_, 0) != pdPASS) {
+                                this, relayPriority, &source_relay_task_, relayCore) != pdPASS) {
         source_relay_enabled_.store(false, std::memory_order_release);
         source_relay_task_ = nullptr;
         deinitI2sTx();
@@ -1603,6 +1641,10 @@ void BluetoothPlayer::sourceRelayRun() {
     bool primed = false;
     uint32_t blocks = 0;
     uint32_t rebuffer = 0;
+    uint32_t min_buffered = kSourceRingFrames;
+    uint32_t max_buffered = 0;
+    uint32_t extra_frames = 0, repeated_frames = 0;
+    int64_t last_write_us = 0, max_write_gap_us = 0;
     uint32_t write_errors = 0;
     uint8_t consecutive_write_errors = 0;
     int64_t next_log = esp_timer_get_time() + kStatusIntervalUs;
@@ -1618,6 +1660,8 @@ void BluetoothPlayer::sourceRelayRun() {
             primed = false;
         }
         const uint32_t buffered = sourceBufferedFrames();
+        min_buffered = std::min(min_buffered, buffered);
+        max_buffered = std::max(max_buffered, buffered);
         if (!primed && buffered >= kSourcePrefillFrames) primed = true;
         bool have_pcm = false;
         if (primed) {
@@ -1626,16 +1670,19 @@ void BluetoothPlayer::sourceRelayRun() {
             const int32_t fill_error = static_cast<int32_t>(buffered) -
                 static_cast<int32_t>(kSourceTargetFrames);
             const int32_t correction = std::clamp<int32_t>(
-                fill_error / 16, static_cast<int32_t>(-512),
-                static_cast<int32_t>(512));
+                fill_error / 128, static_cast<int32_t>(-64),
+                static_cast<int32_t>(64));
             const uint32_t base_step = static_cast<uint32_t>(
                 (static_cast<uint64_t>(input_rate) << 16) /
                 board::kBtI2sSampleRate);
+            int applied_slip = 0;
             have_pcm = popSourcePcm(
-                pcm.data(), kSourceBlockFrames,
+                pcm.data(), kSourceBlockFrames, input_rate == board::kBtI2sSampleRate,
                 static_cast<uint32_t>(std::max<int32_t>(
                     1, static_cast<int32_t>(base_step) + correction)),
-                phase_q16);
+                phase_q16, applied_slip);
+            extra_frames += applied_slip > 0;
+            repeated_frames += applied_slip < 0;
         }
         if (!have_pcm) {
             if (primed) ++rebuffer;
@@ -1656,7 +1703,10 @@ void BluetoothPlayer::sourceRelayRun() {
         size_t written = 0;
         const esp_err_t result = i2s_channel_write(
             source_tx_, pcm.data(), sizeof(pcm), &written, 100);
+        const int64_t now = esp_timer_get_time();
         if (result == ESP_OK && written == sizeof(pcm)) {
+            if (last_write_us) max_write_gap_us = std::max(max_write_gap_us, now - last_write_us);
+            last_write_us = now;
             ++blocks;
             consecutive_write_errors = 0;
         } else {
@@ -1674,16 +1724,22 @@ void BluetoothPlayer::sourceRelayRun() {
                 break;
             }
         }
-        const int64_t now = esp_timer_get_time();
         if (now >= next_log) {
             ESP_LOGI(kTag,
-                     "source PCM/5s: blocks=%lu buffered=%lu rebuffer=%lu write_errors=%lu rate=%lu stack_hwm=%u",
+                     "source PCM/5s: blocks=%lu buffered=%lu dropped=%lu rebuffer=%lu write_errors=%lu rate=%lu stack_hwm=%u buf_min=%lu buf_max=%lu write_gap_max_us=%lld slip_extra=%lu slip_repeat=%lu",
                      static_cast<unsigned long>(blocks),
                      static_cast<unsigned long>(sourceBufferedFrames()),
+                     static_cast<unsigned long>(source_dropped_frames_.exchange(0, std::memory_order_relaxed)),
                      static_cast<unsigned long>(rebuffer),
                      static_cast<unsigned long>(write_errors),
                      static_cast<unsigned long>(source_input_rate_.load()),
-                     static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
+                     static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
+                     static_cast<unsigned long>(min_buffered), static_cast<unsigned long>(max_buffered),
+                     static_cast<long long>(max_write_gap_us),
+                     static_cast<unsigned long>(extra_frames), static_cast<unsigned long>(repeated_frames));
+            min_buffered = kSourceRingFrames;
+            max_buffered = extra_frames = repeated_frames = 0;
+            max_write_gap_us = 0;
             blocks = rebuffer = write_errors = 0;
             next_log = now + kStatusIntervalUs;
         }

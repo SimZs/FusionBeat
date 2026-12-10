@@ -1,0 +1,147 @@
+{
+  "format": "fusionbeat-hardware-profile",
+  "version": 1,
+  "name": "Guition JC4827W543C (4.3\")",
+  "target": {
+    "id": "esp32-s3-devkitc1-n16r8",
+    "flash_mb": 16,
+    "psram_mb": 8,
+    "build_environment": "esp32-s3-nv3041a"
+  },
+  "display": {
+    "driver": "nv3041a",
+    "width": 480,
+    "height": 272,
+    "spi_host": 1,
+    "sck_gpio": 47,
+    "cs_gpio": 45,
+    "reset_gpio": -1,
+    "backlight_gpio": 1,
+    "backlight_active_high": true,
+    "backlight_pwm_hz": 4500,
+    "spi_clock_hz": 32000000,
+    "draw_lines": 12,
+    "invert_colors": true,
+    "madctl": 192,
+    "theme_polarity_inverted": false,
+    "data0_gpio": 21,
+    "data1_gpio": 48,
+    "data2_gpio": 40,
+    "data3_gpio": 39,
+    "default_rotation_180": true
+  },
+  "i2c": {
+    "port": 0,
+    "sda_gpio": 8,
+    "scl_gpio": 4,
+    "internal_pullups": true
+  },
+  "touch": {
+    "enabled": true,
+    "driver": "gt911",
+    "reset_gpio": 38,
+    "interrupt_gpio": 3,
+    "i2c_address": 93,
+    "i2c_clock_hz": 400000,
+    "swap_xy": false,
+    "invert_x": false,
+    "invert_y": false
+  },
+  "encoder": {
+    "enabled": true,
+    "driver": "mcp23017",
+    "i2c_address": 32,
+    "int_gpio": 6,
+    "a_expander_pin": 0,
+    "b_expander_pin": 1,
+    "button_expander_pin": 2,
+    "steps_per_detent": 4,
+    "direction": -1,
+    "long_press_ms": 700
+  },
+  "power_button": {
+    "enabled": true,
+    "gpio": 16,
+    "active_low": true,
+    "debounce_ms": 35
+  },
+  "infrared": {
+    "enabled": true,
+    "gpio": 7,
+    "active_low": true,
+    "rmt_resolution_hz": 1000000
+  },
+  "rtc": {
+    "enabled": false,
+    "driver": "ds3231",
+    "i2c_address": 104,
+    "i2c_clock_hz": 100000
+  },
+  "audio": {
+    "enabled": true,
+    "driver": "pcm5102a",
+    "data_gpio": 41,
+    "bclk_gpio": 42,
+    "lrck_gpio": 2
+  },
+  "amplifier": {
+    "enabled": false,
+    "power_gpio": 2,
+    "active_high": true,
+    "startup_ms": 30,
+    "hold_ms": 1000
+  },
+  "sd": {
+    "enabled": true,
+    "share_display_spi": false,
+    "spi_host": 2,
+    "sck_gpio": 12,
+    "mosi_gpio": 11,
+    "miso_gpio": 13,
+    "cs_gpio": 10,
+    "spi_clock_hz": 4000000,
+    "scan_max_depth": 8
+  },
+  "bluetooth": {
+    "enabled": true,
+    "driver": "fsc-bt1058",
+    "uart_port": 2,
+    "uart_tx_gpio": 18,
+    "uart_rx_gpio": 17,
+    "uart_baud": 115200,
+    "i2s_port": 1,
+    "i2s_bclk_gpio": 46,
+    "i2s_lrck_gpio": 5,
+    "i2s_rx_data_gpio": 9,
+    "i2s_tx_data_gpio": 14,
+    "i2s_sample_rate": 48000,
+    "i2s_bits": 16,
+    "i2s_sample_shift": 0
+  },
+  "led_strip": {
+    "enabled": true,
+    "gpio": 15,
+    "default_count": 1,
+    "max_count": 144,
+    "grb_order": true,
+    "default_enabled": false,
+    "default_brightness": 60
+  },
+  "battery": {
+    "enabled": false,
+    "adc_gpio": 3,
+    "divider_top_ohm": 33000,
+    "divider_bottom_ohm": 100000,
+    "attenuation": "ADC_ATTEN_DB_12",
+    "voltage_offset_mv": 0
+  },
+  "assets": {
+    "user_language": null,
+    "namedays": null,
+    "skin": "builtin"
+  },
+  "metadata": {
+    "description": "Modified Guition N16R8 board with QSPI display, GT911, PCM5102A, FSC-BT1058 and optional MCP23017 encoder.",
+    "menu_label": "Guition JC4827W543C (4.3\") · NV3041A + GT911 · 480×272"
+  }
+}

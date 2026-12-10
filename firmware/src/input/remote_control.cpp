@@ -220,8 +220,9 @@ void RemoteControl::handleFrame(hal::IrFrame frame) {
     if (frame.repeat) {
         if (last_complete_.protocol == hal::IrProtocol::None ||
             now - last_complete_us_ > kRepeatWindowUs) return;
-        frame.protocol = last_complete_.protocol;
-        frame.code = last_complete_.code;
+        frame = last_complete_;
+        frame.repeat = true;
+        last_complete_us_ = now;
     } else {
         last_complete_ = frame;
         last_complete_us_ = now;
@@ -239,11 +240,13 @@ void RemoteControl::handleFrame(hal::IrFrame frame) {
             ++revision_;
             learned = true;
             saveMappingsLocked();
-        } else {
+        } else if (!learning_) {
             for (size_t action = 0; action < bindings_.size() &&
                                     matched == app::RemoteAction::Count; ++action) {
                 for (const auto& binding : bindings_[action]) {
-                    if (binding.protocol == frame.protocol && binding.code == frame.code) {
+                    if ((binding.protocol == frame.protocol && binding.code == frame.code) ||
+                        (frame.legacy_hash && binding.protocol == hal::IrProtocol::RawHash &&
+                         binding.code == frame.legacy_hash)) {
                         matched = static_cast<app::RemoteAction>(action);
                         break;
                     }

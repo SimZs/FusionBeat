@@ -1,4 +1,5 @@
 #include "net/playlist_web.h"
+#include "media/album_artwork.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -972,11 +973,13 @@ esp_err_t PlaylistWeb::page(httpd_req_t* request) {
     const WifiSnapshot wifi = self->wifi_.snapshot();
     noCache(request);
     httpd_resp_set_type(request, "text/html; charset=utf-8");
-    httpd_resp_set_hdr(request, "Content-Security-Policy",
-                       "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:");
     if (wifi.ap_active && !wifi.connected) {
+        httpd_resp_set_hdr(request, "Content-Security-Policy",
+                           "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:");
         return httpd_resp_send(request, kWifiSetupPage, sizeof(kWifiSetupPage) - 1);
     }
+    httpd_resp_set_hdr(request, "Content-Security-Policy",
+                       "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:");
     return httpd_resp_send(request, kPlayerPage, sizeof(kPlayerPage) - 1);
 }
 
@@ -2143,6 +2146,20 @@ esp_err_t PlaylistWeb::readStations(httpd_req_t* request) {
 
 esp_err_t PlaylistWeb::readPlayer(httpd_req_t* request) {
     auto* self = static_cast<PlaylistWeb*>(request->user_ctx);
+    if (httpd_req_get_url_query_len(request)) {
+        char query[48], value[16];
+        if (httpd_req_get_url_query_str(request, query, sizeof(query)) == ESP_OK &&
+            httpd_query_key_value(query, "cover", value, sizeof(value)) == ESP_OK) {
+            char url[media::AlbumArtworkService::kCoverUrlSize];
+            noCache(request);
+            if (!self->artwork_.copyWebCoverUrl(std::strtoul(value, nullptr, 10), url) ||
+                std::strncmp(url, "https://", 8) || std::strpbrk(url, "\r\n"))
+                return httpd_resp_send_err(request, HTTPD_404_NOT_FOUND, "Cover unavailable");
+            httpd_resp_set_status(request, "302 Found");
+            httpd_resp_set_hdr(request, "Location", url);
+            return httpd_resp_send(request, nullptr, 0);
+        }
+    }
     PlayerSnapshot state = self->playerSnapshot();
     // The controller's compatibility updates arrive even before the first
     // complete UI event set, so keep these scalar values authoritative.
@@ -2175,7 +2192,7 @@ esp_err_t PlaylistWeb::readPlayer(httpd_req_t* request) {
                   "\"positionMs\":%lu,\"durationMs\":%lu,\"buffer\":%u,"
                   "\"sampleRate\":%lu,\"bitrate\":%lu,\"bits\":%u,\"channels\":%u,"
                   "\"wifiConnected\":%s,\"wifiRssi\":%d,\"station_manager\":%s,"
-                  "\"playlistRevision\":%lu,\"logoRevision\":%lu,"
+                  "\"coverRevision\":%lu,\"playlistRevision\":%lu,\"logoRevision\":%lu,"
                   "\"powerButtonAction\":\"%s\","
                   "\"stationName\":",
                   self->ready_.load(std::memory_order_acquire) ? "true" : "false",
@@ -2201,6 +2218,7 @@ esp_err_t PlaylistWeb::readPlayer(httpd_req_t* request) {
                   state.wifi_rssi_dbm,
                   self->station_manager_active_.load(std::memory_order_acquire)
                       ? "true" : "false",
+                  static_cast<unsigned long>(self->artwork_.webCoverRevision()),
                   static_cast<unsigned long>(self->playlist_revision_.load()),
                   static_cast<unsigned long>(self->logo_revision_),
                   powerButtonActionCode(device_settings.power_button_action));

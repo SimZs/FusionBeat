@@ -1,4 +1,5 @@
 #include "audio/radio_stream.h"
+#include "audio/local_metadata.h"
 #include "audio/decoder_registry.h"
 
 #include <algorithm>
@@ -44,6 +45,11 @@ constexpr size_t kMaxCompressedBufferBytes = 128 * 1024;
 // This lets socket/TLS waits overlap decoding and loudness processing instead
 // of serialising every stage in one task.
 constexpr size_t kNetworkStreamBytes = 256 * 1024;
+constexpr size_t kMaxNetworkStreamBytes = 1024 * 1024;
+constexpr size_t kQuickRefillBytes = 64 * 1024;
+constexpr int64_t kStablePlaybackUs = 15 * 1000000LL;
+constexpr size_t kUnknownFlacReserveBytes = 750000;
+constexpr size_t kUnknownFlacStartupBytes = 375000;
 // A live server only sends at playback speed.  Decode must therefore wait for
 // a real compressed-data reserve instead of immediately consuming the first
 // packet.  The bounded fallback keeps very low-bitrate stations responsive.
@@ -577,7 +583,7 @@ esp_err_t RadioStream::httpEvent(esp_http_client_event_t* event) {
         } else if (context->allow_icy_metadata &&
                    equalsIgnoreCase(event->header_key, "icy-metaint")) {
             context->metadata_interval = icyNumber(event->header_value, 4 * 1024 * 1024);
-        } else if (context->external_metadata &&
+        } else if (context->allow_icy_metadata &&
                    equalsIgnoreCase(event->header_key, "icy-br")) {
             context->icy_bitrate_kbps = icyNumber(event->header_value, 10000);
         } else if (context->allow_icy_metadata &&
@@ -666,11 +672,12 @@ bool RadioStream::consumeIcy(DownloadContext& context, uint8_t* data, int length
 }
 
 bool RadioStream::consume(DownloadContext& context, uint8_t* data, int length) {
-    if (!context.track_vorbis_pages) return decodePayload(context, data, length);
+    if (!context.track_vorbis_pages && !context.track_flac_pages) return decodePayload(context, data, length);
     size_t left = static_cast<size_t>(length);
     while (left) {
         if (context.ogg_payload_left) {
             const size_t count = std::min(left, context.ogg_payload_left);
+            if (context.flac_tag_page) scanFlacTags(context, data, count);
             if (!decodePayload(context, data, count)) return false;
             context.ogg_payload_left -= count;
             data += count;
@@ -691,7 +698,7 @@ bool RadioStream::consume(DownloadContext& context, uint8_t* data, int length) {
 
         // The Vorbis identification packet occupies its own 30-byte page.
         // Reset before feeding any bytes of the next song to the old parser.
-        if (header[5] == 2 && header[26] == 1 && header[27] == 30 &&
+        if (context.track_vorbis_pages && header[5] == 2 && header[26] == 1 && header[27] == 30 &&
             readLe32(header + 18) == 0) {
             const uint32_t serial = readLe32(header + 14);
             if (context.vorbis_serial_known && serial != context.vorbis_serial) {
@@ -705,11 +712,86 @@ bool RadioStream::consume(DownloadContext& context, uint8_t* data, int length) {
             context.vorbis_serial = serial;
             context.vorbis_serial_known = true;
         }
+        if (context.track_flac_pages) {
+            const uint32_t serial = readLe32(header + 14);
+            if ((header[5] & 2) && header[26] && header[27] == 51) {
+                context.flac_serial = serial;
+                context.flac_headers = true;
+                context.packet_bytes = 0;
+            }
+            context.flac_tag_page = context.flac_headers && serial == context.flac_serial;
+            context.lace_index = 0;
+            context.lace_offset = 0;
+        }
         for (size_t i = 27; i < used; ++i) context.ogg_payload_left += header[i];
         if (!decodePayload(context, header, used)) return false;
         used = 0;
     }
     return true;
+}
+
+// Ogg lacing terminates a packet with a segment shorter than 255 bytes.
+void RadioStream::scanFlacTags(DownloadContext& c, const uint8_t* data, size_t length) {
+    constexpr size_t limit = 128 * 1024;
+    while (c.flac_headers && c.lace_index < c.ogg_header[26]) {
+        const size_t segment = c.ogg_header[27 + c.lace_index];
+        const size_t count = std::min(length, segment - c.lace_offset);
+        if (!count && c.lace_offset < segment) break;
+        if (!c.packet_bytes && count) c.packet_type = data[0];
+        if ((c.packet_type & 0x7f) == 4 && count && c.packet_bytes + count <= limit) {
+            const size_t needed = c.packet_bytes + count;
+            if (needed > c.comment_capacity) {
+                const size_t capacity = std::min(limit, std::max(needed, std::max<size_t>(256, 2 * c.comment_capacity)));
+                auto* buffer = static_cast<uint8_t*>(heap_caps_realloc(c.comment_packet, capacity, MALLOC_CAP_SPIRAM));
+                if (buffer) {
+                    c.comment_packet = buffer;
+                    c.comment_capacity = capacity;
+                } else {
+                    c.packet_type = 0x7e; // Skip this packet after allocation failure.
+                }
+            }
+            if (needed <= c.comment_capacity) std::memcpy(c.comment_packet + c.packet_bytes, data, count);
+        }
+        c.packet_bytes += count;
+        c.lace_offset += count;
+        data += count;
+        length -= count;
+        if (c.lace_offset != segment) break;
+        ++c.lace_index;
+        c.lace_offset = 0;
+        if (segment == 255) continue;
+        if ((c.packet_type & 0x7f) == 4 && c.packet_bytes >= 4 && c.packet_bytes <= c.comment_capacity) {
+            const auto* p = c.comment_packet;
+            LocalMetadata tags{};
+            const size_t size = (size_t(p[1]) << 16) | (size_t(p[2]) << 8) | p[3];
+            if (size == c.packet_bytes - 4) {
+                parseVorbisComments(p + 4, size, tags);
+                // Some broadcasters put both fields in TITLE and omit ARTIST.
+                if (!tags.artist[0]) {
+                    char* separator = std::strstr(tags.title, " - ");
+                    if (separator && separator != tags.title && separator[3]) {
+                        *separator = 0;
+                        std::snprintf(tags.artist, sizeof(tags.artist), "%s", tags.title);
+                        std::memmove(tags.title, separator + 3, std::strlen(separator + 3) + 1);
+                    }
+                }
+                const bool tagged = tags.artist[0] || tags.title[0];
+                if ((tagged || c.flac_tag_published) && c.revision == revision() && enabled_.load()) {
+                    app::UiEvent event{};
+                    event.kind = app::UiEventKind::MetadataChanged;
+                    event.generation = c.ui_generation;
+                    event.metadata_structured = true;
+                    if (!tagged) event.text_id = app::TextId::NoTrackInfo;
+                    std::snprintf(event.text, sizeof(event.text), "%s", tags.artist);
+                    std::snprintf(event.secondary_text, sizeof(event.secondary_text), "%s", tags.title);
+                    app::post_ui(event);
+                    c.flac_tag_published = tagged;
+                }
+            }
+        }
+        if (c.packet_type & 0x80) c.flac_headers = false;
+        c.packet_bytes = 0;
+    }
 }
 
 bool RadioStream::decodePayload(DownloadContext& context, uint8_t* data, size_t length) {
@@ -739,6 +821,19 @@ bool RadioStream::decodePayload(DownloadContext& context, uint8_t* data, size_t 
     esp_audio_simple_dec_raw_t raw{};
     raw.buffer = context.compressed;
     raw.len = static_cast<uint32_t>(context.compressed_used);
+    const auto publish_format = [&](uint32_t rate, uint8_t channels, uint8_t bits, uint32_t bitrate) {
+        app::UiEvent format{};
+        format.kind = app::UiEventKind::AudioFormatChanged;
+        format.generation = context.ui_generation;
+        format.sample_rate_hz = rate;
+        format.bitrate_bps = bitrate;
+        format.channels = channels;
+        format.bits_per_sample = bits;
+        std::snprintf(format.text, sizeof(format.text), "%s",
+                      context.format_name[0] ? context.format_name
+                             : codecName(context.decoder_type));
+        app::post_ui(format);
+    };
     unsigned output_without_input = 0;
     while (raw.len && enabled_.load(std::memory_order_acquire) &&
            context.revision == revision()) {
@@ -779,12 +874,16 @@ bool RadioStream::decodePayload(DownloadContext& context, uint8_t* data, size_t 
                      static_cast<int>(result));
             return false;
         }
+        if (!context.format_ready || context.estimate_flac_bitrate) context.bitrate_window_bytes += raw.consumed;
         if (out.decoded_size) {
             context.audio_bytes_without_pcm = 0;
             context.last_pcm_us = esp_timer_get_time();
             esp_audio_simple_dec_info_t info{};
-            if (esp_audio_simple_dec_get_info(context.decoder, &info) != ESP_AUDIO_ERR_OK ||
-                info.bits_per_sample != 16 || (info.channel != 1 && info.channel != 2) ||
+            const bool have_info = esp_audio_simple_dec_get_info(context.decoder, &info) == ESP_AUDIO_ERR_OK;
+            const bool packed24 = info.bits_per_sample == 24 &&
+                (context.decoder_type == ESP_AUDIO_SIMPLE_DEC_TYPE_WAV ||
+                 std::strcmp(context.format_name, "FLAC") == 0);
+            if (!have_info || (info.bits_per_sample != 16 && !packed24) || (info.channel != 1 && info.channel != 2) ||
                 info.sample_rate < 8000 || info.sample_rate > 96000) {
                 context.decode_error = app::TextId::UnsupportedStream;
                 ESP_LOGE(kTag, "unsupported %s PCM format: %lu Hz, %u ch, %u bits",
@@ -795,6 +894,7 @@ bool RadioStream::decodePayload(DownloadContext& context, uint8_t* data, size_t 
             }
             if (!context.format_ready) {
                 info.bitrate = decoderBitrateBps(context.decoder_type, info.bitrate);
+                if (!info.bitrate) info.bitrate = context.icy_bitrate_kbps * 1000U;
                 if (context.sample_rate != info.sample_rate || context.pcm_channels != info.channel) {
                     output_.setStreamRate(info.sample_rate);
                     if (context.loudness) context.loudness->reset(info.sample_rate, info.channel);
@@ -809,17 +909,10 @@ bool RadioStream::decodePayload(DownloadContext& context, uint8_t* data, size_t 
                                                 : codecName(context.decoder_type),
                          static_cast<unsigned long>(info.sample_rate), info.channel,
                          static_cast<unsigned long>(info.bitrate / 1000));
-                app::UiEvent format{};
-                format.kind = app::UiEventKind::AudioFormatChanged;
-                format.generation = context.ui_generation;
-                format.sample_rate_hz = info.sample_rate;
-                format.bitrate_bps = info.bitrate;
-                format.channels = info.channel;
-                format.bits_per_sample = info.bits_per_sample;
-                std::snprintf(format.text, sizeof(format.text), "%s",
-                              context.format_name[0] ? context.format_name
-                                                     : codecName(context.decoder_type));
-                app::post_ui(format);
+                context.estimate_flac_bitrate = !info.bitrate &&
+                    (context.decoder_type == ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC ||
+                     std::strcmp(context.format_name, "FLAC") == 0);
+                publish_format(info.sample_rate, info.channel, info.bits_per_sample, info.bitrate);
                 if (!context.sample_rate) {
                     status(context.decoder_type == ESP_AUDIO_SIMPLE_DEC_TYPE_AAC
                         ? app::TextId::AacDecodedBuffering
@@ -844,14 +937,26 @@ bool RadioStream::decodePayload(DownloadContext& context, uint8_t* data, size_t 
                                  context.seek_base_position_ms));
                 }
             }
-            if (out.decoded_size % (sizeof(int16_t) * info.channel) != 0) {
+            const size_t sample_bytes = info.bits_per_sample / 8;
+            if (out.decoded_size % (sample_bytes * info.channel) != 0) {
                 ESP_LOGE(kTag, "%s PCM block has incomplete frame",
                          codecName(context.decoder_type));
                 return false;
             }
-            const size_t samples = out.decoded_size / sizeof(int16_t);
+            const size_t samples = out.decoded_size / sample_bytes;
+            if (packed24) compactPcm24To16(out.buffer, samples);
             const auto* source = reinterpret_cast<const int16_t*>(out.buffer);
             const size_t frame_count = samples / info.channel;
+            if (context.estimate_flac_bitrate) {
+                context.bitrate_window_frames += frame_count;
+                if (context.bitrate_window_frames >= 5U * info.sample_rate) {
+                    const uint64_t bytes = context.bitrate_window_bytes;
+                    const uint32_t bps = bytes * 8ULL * info.sample_rate / context.bitrate_window_frames;
+                    publish_format(info.sample_rate, info.channel, info.bits_per_sample, bps);
+                    context.bitrate_window_bytes = 0;
+                    context.bitrate_window_frames = 0;
+                }
+            }
             size_t skipped_frames = 0;
             if (context.media_source ==
                     app::ui_contract::MediaSource::Dlna &&
@@ -1144,8 +1249,7 @@ bool RadioStream::playOnce(const net::Station* station,
     if (!is_dlna) app::post_ui(initial_metadata);
     context.decoded = static_cast<uint8_t*>(heap_caps_malloc(kDecodedBufferBytes, MALLOC_CAP_SPIRAM));
     context.stereo = static_cast<int16_t*>(heap_caps_malloc(kStereoBufferBytes, MALLOC_CAP_SPIRAM));
-    auto* network_storage = static_cast<uint8_t*>(
-        heap_caps_malloc(kNetworkStreamBytes + 1, MALLOC_CAP_SPIRAM));
+    uint8_t* network_storage = nullptr;
     auto* network_read_buffer = static_cast<uint8_t*>(
         heap_caps_malloc(kHttpReadBytes, MALLOC_CAP_SPIRAM));
     auto* decoder_input = static_cast<uint8_t*>(
@@ -1156,14 +1260,10 @@ bool RadioStream::playOnce(const net::Station* station,
     context.decoded_capacity = kDecodedBufferBytes;
     context.stereo_capacity = kStereoBufferBytes;
     StaticStreamBuffer_t network_control{};
-    context.network_stream = network_storage
-        ? xStreamBufferCreateStatic(kNetworkStreamBytes, 1, network_storage, &network_control)
-        : nullptr;
-    context.network_capacity = kNetworkStreamBytes;
     network_buffered_bytes_.store(0, std::memory_order_release);
     StaticSemaphore_t reader_stopped_control{};
     SemaphoreHandle_t reader_stopped = xSemaphoreCreateBinaryStatic(&reader_stopped_control);
-    if (!context.decoded || !context.stereo || !context.network_stream ||
+    if (!context.decoded || !context.stereo ||
         !network_read_buffer || !decoder_input || !reader_stopped) {
         status(app::TextId::NotEnoughPsram);
         failure.reason = app::TextId::NotEnoughPsram;
@@ -1494,6 +1594,38 @@ bool RadioStream::playOnce(const net::Station* station,
                          static_cast<unsigned long>(context.metadata_interval));
             }
 
+            // Allocate after the final response headers, before starting the reader.
+            // High-rate stations need seconds of compressed audio to bridge delivery gaps.
+            const size_t three_seconds = context.icy_bitrate_kbps * 375U;
+            size_t prefill_target = context.external_metadata
+                ? metadataPrefillBytes(context.icy_bitrate_kbps) : kNetworkPrefillTargetBytes;
+            if (context.icy_bitrate_kbps >= 512) {
+                prefill_target = std::min(three_seconds, kMaxNetworkStreamBytes - kHttpReadBytes);
+            }
+            context.network_capacity = std::max(kNetworkStreamBytes, prefill_target + kHttpReadBytes);
+            const bool possible_unrated_flac = !is_dlna && !context.icy_bitrate_kbps &&
+                (containsIgnoreCase(context.content_type, "ogg") ||
+                 containsIgnoreCase(context.content_type, "flac") ||
+                 containsIgnoreCase(context.content_type, "octet-stream") ||
+                 !context.content_type[0] || containsIgnoreCase(source_url, "flac") ||
+                 containsIgnoreCase(source_url, ".ogg"));
+            if (possible_unrated_flac) context.network_capacity = kUnknownFlacReserveBytes + kHttpReadBytes;
+            network_storage = static_cast<uint8_t*>(
+                heap_caps_malloc(context.network_capacity + 1, MALLOC_CAP_SPIRAM));
+            if (!network_storage && context.network_capacity > kNetworkStreamBytes) {
+                context.network_capacity = kNetworkStreamBytes;
+                prefill_target = std::min(prefill_target, kNetworkStreamBytes - kHttpReadBytes);
+                network_storage = static_cast<uint8_t*>(
+                    heap_caps_malloc(kNetworkStreamBytes + 1, MALLOC_CAP_SPIRAM));
+            }
+            if (!network_storage) {
+                context.failed = true;
+                failure.reason = app::TextId::NotEnoughPsram;
+                end_reason = "network buffer allocation failed";
+                break;
+            }
+            context.network_stream = xStreamBufferCreateStatic(
+                context.network_capacity, 1, network_storage, &network_control);
             if (seek_prefix_size) {
                 const size_t injected = xStreamBufferSend(
                     context.network_stream, seek_prefix, seek_prefix_size, 0);
@@ -1532,25 +1664,34 @@ bool RadioStream::playOnce(const net::Station* station,
             }
 
             ESP_LOGI(kTag, "split stream pipeline ready: compressed=%u bytes read=%u bytes",
-                     static_cast<unsigned>(kNetworkStreamBytes),
+                     static_cast<unsigned>(context.network_capacity),
                      static_cast<unsigned>(kHttpReadBytes));
             uint32_t observed_underruns = output_.underrunCount();
             bool network_prefill_needed = true;
-            const size_t prefill_target = metadataPrefillBytes(context.icy_bitrate_kbps);
-            const auto waitForNetworkReserve = [&](const char* reason) {
+            const size_t flac_startup_bytes = context.icy_bitrate_kbps
+                ? static_cast<size_t>(std::min<uint64_t>(
+                      uint64_t(context.icy_bitrate_kbps) * 1500 / 8,
+                      context.network_capacity - kHttpReadBytes))
+                : std::min(kUnknownFlacStartupBytes, context.network_capacity - kHttpReadBytes);
+            // Until the first audio block identifies the codec, wait only for
+            // the smaller of the ordinary and FLAC startup reserves.
+            const size_t probe_target = is_dlna ? prefill_target : std::min(prefill_target, flac_startup_bytes);
+            const int64_t startup_us = esp_timer_get_time();
+            int64_t last_refill_us = 0;
+            const auto waitForNetworkReserve = [&](const char* reason, size_t target, int64_t previous_wait_us = 0) {
                 status(app::TextId::NetworkBuffering);
                 const int64_t started = esp_timer_get_time();
                 ESP_LOGI(kTag,
                          "network prefill started: reason=%s target=%u minimum=%u",
-                         reason, static_cast<unsigned>(prefill_target),
+                         reason, static_cast<unsigned>(target),
                          static_cast<unsigned>(kNetworkPrefillMinimumBytes));
                 while (enabled_.load(std::memory_order_acquire) &&
                        selected_revision == revision()) {
                     const size_t available =
                         xStreamBufferBytesAvailable(context.network_stream);
                     const int64_t elapsed = esp_timer_get_time() - started;
-                    if (available >= prefill_target ||
-                        (elapsed >= kNetworkPrefillMaximumWaitUs &&
+                    if (available >= target ||
+                        (elapsed + previous_wait_us >= kNetworkPrefillMaximumWaitUs &&
                          available >= kNetworkPrefillMinimumBytes) ||
                         (reader.done.load(std::memory_order_acquire) && available > 0)) {
                         ESP_LOGI(kTag,
@@ -1573,12 +1714,18 @@ bool RadioStream::playOnce(const net::Station* station,
                 }
                 if (network_prefill_needed) {
                     const char* reason = context.format_ready ? "underrun" : "startup";
-                    if (!waitForNetworkReserve(reason)) {
+                    size_t target = !context.decoder ? probe_target : prefill_target;
+                    if (context.format_ready && !is_dlna && prefill_target > kNetworkPrefillTargetBytes &&
+                        (!last_refill_us || esp_timer_get_time() - last_refill_us >= kStablePlaybackUs)) {
+                        target = kQuickRefillBytes;
+                    }
+                    if (!waitForNetworkReserve(reason, target)) {
                         if (reader.done.load(std::memory_order_acquire)) failure.reason = reader.failure_reason;
                         end_reason = reader.done.load(std::memory_order_acquire)
                             ? reader.end_reason : "network prefill interrupted";
                         break;
                     }
+                    if (context.format_ready) last_refill_us = esp_timer_get_time();
                     network_prefill_needed = false;
                     observed_underruns = output_.underrunCount();
                 }
@@ -1625,6 +1772,26 @@ bool RadioStream::playOnce(const net::Station* station,
                         std::snprintf(context.format_name, sizeof(context.format_name), "%s",
                                       containedCodecName(context.decoder_type,
                                                          audio_data, audio_bytes));
+                        if (!is_dlna) {
+                            const bool flac = std::strcmp(context.format_name, "FLAC") == 0;
+                            const size_t limit = context.network_capacity - kHttpReadBytes;
+                            if (flac && !context.icy_bitrate_kbps) {
+                                prefill_target = std::min(kUnknownFlacReserveBytes, limit);
+                            }
+                            const size_t startup_bytes = flac ? flac_startup_bytes : prefill_target;
+                            // Include the first audio block already in decoder_input.
+                            const size_t remaining = startup_bytes - std::min(startup_bytes, audio_bytes);
+                            if (startup_bytes > probe_target && !reader.done.load(std::memory_order_acquire) &&
+                                !waitForNetworkReserve(flac ? "FLAC startup" : "startup reserve", remaining,
+                                                       esp_timer_get_time() - startup_us)) {
+                                if (reader.done.load(std::memory_order_acquire)) failure.reason = reader.failure_reason;
+                                end_reason = "network prefill interrupted";
+                                break;
+                            }
+                        }
+                        context.track_flac_pages = !is_dlna && !context.external_metadata &&
+                            context.decoder_type == ESP_AUDIO_SIMPLE_DEC_TYPE_OGG &&
+                            std::strcmp(context.format_name, "FLAC") == 0;
                         context.track_vorbis_pages = !is_dlna &&
                             std::strcmp(context.format_name, "Vorbis") == 0 &&
                             audio_bytes >= 4 && std::memcmp(audio_data, "OggS", 4) == 0;
@@ -1740,8 +1907,9 @@ bool RadioStream::playOnce(const net::Station* station,
     heap_caps_free(loudness_storage);
     heap_caps_free(context.decoded);
     heap_caps_free(context.stereo);
+    heap_caps_free(context.comment_packet);
     heap_caps_free(context.compressed);
-    vStreamBufferDelete(context.network_stream);
+    if (context.network_stream) vStreamBufferDelete(context.network_stream);
     heap_caps_free(network_storage);
     heap_caps_free(network_read_buffer);
     heap_caps_free(decoder_input);
@@ -1867,7 +2035,13 @@ void RadioStream::run() {
     uint8_t consecutive_failures = 0;
     uint32_t failure_revision = 0;
     int64_t next_wifi_status_us = 0;
+    int64_t next_flush_us = 0;
     while (true) {
+        if (!enabled_.load(std::memory_order_acquire) && output_.mode() == OutputMode::Off &&
+            esp_timer_get_time() >= next_flush_us) {
+            loudness_profiles_.flushPending();
+            next_flush_us = esp_timer_get_time() + 1000000;
+        }
         if (!wifi_.connected()) {
             if (!wifi_.connect(keep_wifi_connected_)) {
                 if (!enabled_.load(std::memory_order_acquire)) next_wifi_status_us = 0;
@@ -1904,6 +2078,7 @@ void RadioStream::run() {
         if (!enabled_.load(std::memory_order_acquire)) continue;
         const uint32_t selected_revision = revision();
         if (failure_revision != selected_revision) {
+            loudness_profiles_.flushPending();
             consecutive_failures = 0;
             failure_revision = selected_revision;
         }

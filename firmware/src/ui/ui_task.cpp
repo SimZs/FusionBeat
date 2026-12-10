@@ -1,4 +1,8 @@
+#include "ui/skin_meter.h"
 #include "ui/ui_task.h"
+#if __has_include(<skin_export.h>)
+#include <skin_export.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -14,8 +18,8 @@
 #include "app/time_zone.h"
 #include "hal/display_profile.h"
 #include "hal/image_color_profile.h"
-// The ST7789 needs the UI palette correction with its existing artwork profile.
-#if FUSIONBEAT_INVERTED_PANEL_COLOR_PROFILE || (defined(FUSIONBEAT_DISPLAY_ST7789) && defined(FUSIONBEAT_TOUCH_XPT2046))
+// UI color encoding belongs to the panel, including builds without touch.
+#if defined(FUSIONBEAT_HARDWARE_ILI9488_XPT2046) || defined(FUSIONBEAT_DISPLAY_ST7796) || defined(FUSIONBEAT_DISPLAY_ST7789)
 #define FUSIONBEAT_INVERTED_UI_COLOR_PROFILE 1
 #else
 #define FUSIONBEAT_INVERTED_UI_COLOR_PROFILE 0
@@ -55,6 +59,7 @@
 #include "driver/temperature_sensor.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "nvs.h"
 #include "src/core/lv_obj_event_private.h"
 #include "src/misc/lv_text_private.h"
 #include "misc/cache/instance/lv_image_cache.h"
@@ -62,6 +67,8 @@
 LV_FONT_DECLARE(fusionbeat_font_latin_12);
 LV_FONT_DECLARE(fusionbeat_font_latin_14);
 LV_FONT_DECLARE(fusionbeat_font_latin_16);
+LV_FONT_DECLARE(fusionbeat_font_latin_24);
+LV_FONT_DECLARE(fusionbeat_font_latin_28);
 
 extern const uint8_t boot_logo_rgb565a8_start[]
     asm("_binary_boot_logo_400x250_rgb565a8_start");
@@ -112,7 +119,12 @@ constexpr uint16_t kUiLedMaxCount = board::kLedStripMaxCount;
 #else
 constexpr uint16_t kUiLedMaxCount = 144;
 #endif
+// Run the renderer away from Wi-Fi/TLS on the measured SPI panels.
+#if defined(FUSIONBEAT_DISPLAY_ST7796) || (defined(FUSIONBEAT_DISPLAY_ILI9488) && defined(FUSIONBEAT_TOUCH_FT6X36))
+constexpr int kUiCore = 1;
+#else
 constexpr int kUiCore = 0;
+#endif
 constexpr int kUiPriority = 3;
 // The measured low-water mark stayed above 9 KiB with the former 16 KiB
 // allocation, including construction of every settings page.  Keep a 5 KiB
@@ -313,6 +325,29 @@ lv_obj_t* output_option_buttons[static_cast<size_t>(
 lv_obj_t* volume_slider = nullptr;
 lv_obj_t* mute_button = nullptr;
 lv_obj_t* mute_label = nullptr;
+lv_obj_t* vu_meter_panel = nullptr;
+void vu_meter_draw_cb(lv_event_t* event);
+uint8_t vu_levels[2]{}, vu_peaks[2]{}, vu_hold[2]{};
+#include <meter_state.inc>
+
+void update_stereo_meter(uint8_t left, uint8_t right, bool reset = false) {
+    if (!vu_meter_panel) return;
+    const uint8_t samples[]{left, right};
+    bool changed = false;
+    for (unsigned ch = 0; ch < 2; ++ch) {
+        const auto level = static_cast<uint8_t>(samples[ch] * 100U / 255);
+        const auto old_peak = vu_peaks[ch];
+        changed |= level != vu_levels[ch];
+        vu_levels[ch] = level;
+        if (reset || level >= old_peak) {
+            vu_peaks[ch] = level;
+            vu_hold[ch] = reset ? 0 : 8;
+        } else if (vu_hold[ch]) --vu_hold[ch];
+        else vu_peaks[ch] = std::max<int>(level, old_peak - 2);
+        changed |= old_peak != vu_peaks[ch];
+    }
+    if (changed) lv_obj_invalidate(vu_meter_panel);
+}
 lv_obj_t* shuffle_button = nullptr;
 lv_obj_t* repeat_button = nullptr;
 lv_obj_t* repeat_label = nullptr;
@@ -546,6 +581,7 @@ app::ui_contract::Capabilities ui_capabilities{
     .dlna = true,
     .bluetooth = board::kHasBluetooth,
     .battery = board::kHasBattery,
+    .touch = board::kHasTouch,
 };
 app::ui_contract::PageId active_page = app::ui_contract::PageId::Player;
 app::ui_contract::OverlayId active_overlay = app::ui_contract::OverlayId::Count;
@@ -664,7 +700,8 @@ struct DlnaHistoryEntry {
     uint32_t starting_index = 0;
     size_t cursor_index = 0;
 };
-std::array<DlnaHistoryEntry, 12> dlna_history{};
+constexpr size_t kDlnaHistoryCapacity = 12;
+DlnaHistoryEntry* dlna_history = nullptr;
 size_t dlna_history_depth = 0;
 uint8_t dlna_history_server = UINT8_MAX;
 char dlna_context_title[96] = "DLNA";
@@ -758,6 +795,32 @@ void close_overlays();
 void dispatch_action(app::ui_contract::ActionId action);
 void dispatch_remote_action(app::RemoteAction action);
 void restore_encoder_focus_group();
+lv_group_t* active_focus_group();
+void activate_encoder_selection();
+
+lv_obj_t* focused_encoder_editor() {
+    lv_group_t* group = active_focus_group();
+    lv_obj_t* obj = group ? lv_group_get_focused(group) : nullptr;
+    if (!obj || !lv_obj_is_visible(obj)) return nullptr;
+    if (lv_obj_check_type(obj, &lv_dropdown_class) && lv_dropdown_is_open(obj)) return obj;
+    if (lv_obj_check_type(obj, &lv_keyboard_class) && lv_group_get_editing(group)) return obj;
+    return nullptr;
+}
+
+void turn_encoder_editor(lv_obj_t* editor, int delta) {
+    auto* group = lv_obj_get_group(editor);
+    for (int i = 0; i < std::abs(delta); ++i)
+        lv_group_send_data(group, delta > 0 ? LV_KEY_RIGHT : LV_KEY_LEFT);
+}
+
+void leave_keyboard(lv_obj_t* keyboard) {
+    auto* group = lv_obj_get_group(keyboard);
+    if (!group || lv_group_get_focused(group) != keyboard) return;
+    lv_group_set_editing(group, false);
+    auto* field = lv_keyboard_get_textarea(keyboard);
+    if (field && lv_obj_is_visible(field) && lv_obj_get_group(field) == group)
+        lv_group_focus_obj(field);
+}
 void wifi_back_cb(lv_event_t* event);
 void refresh_playlist_layout(bool center_selection);
 void playlist_draw_cb(lv_event_t* event);
@@ -1095,12 +1158,19 @@ void flush_cb(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
     // The display renders directly as big-endian RGB565.  LVGL 9.6 supports
     // this format natively, so no full-buffer byte-swap pass is needed here.
     const size_t bytes = static_cast<size_t>(width) * height * 2;
+#if defined(FUSIONBEAT_DISPLAY_AXS15231B)
+    const esp_err_t err = panel.queueFlush(area->x1, area->y1, area->x2 + 1,
+                                           area->y2 + 1, pixels, lv_display_flush_is_last(display));
+    constexpr bool bufferCopied = true;
+#else
     const esp_err_t err = board::kStrictSharedSpiTransactions
         ? panel.flush(area->x1, area->y1, area->x2 + 1, area->y2 + 1, pixels)
         : panel.queueFlush(area->x1, area->y1,
                            area->x2 + 1, area->y2 + 1, pixels);
+    constexpr bool bufferCopied = board::kStrictSharedSpiTransactions;
+#endif
     if (err == ESP_OK) {
-        if (board::kStrictSharedSpiTransactions) {
+        if (bufferCopied) {
             const uint32_t elapsed = static_cast<uint32_t>(
                 esp_timer_get_time() - flush_started_us);
             ++flush_count;
@@ -1468,7 +1538,8 @@ void encoder_read_cb(lv_indev_t*, lv_indev_data_t* data) {
     static bool short_click_pending = false;
     static int64_t press_started_us = 0;
     static int64_t short_click_deadline_us = 0;
-    const int64_t now = esp_timer_get_time();
+    data->continue_reading = sample.more_edges;
+    const int64_t now = sample.edge_us ? sample.edge_us : esp_timer_get_time();
     const bool pressed_edge = sample.pressed && !was_pressed;
     const bool released_edge = !sample.pressed && was_pressed;
     was_pressed = sample.pressed;
@@ -1497,11 +1568,19 @@ void encoder_read_cb(lv_indev_t*, lv_indev_data_t* data) {
         if (!sample.pressed) suppress_until_release = false;
         return;
     }
+    if (lv_obj_t* editor = focused_encoder_editor()) {
+        // Turning and clicking are modal here. In particular, two quick key
+        // presses must insert two characters rather than toggle navigation.
+        short_click_pending = false;
+        turn_encoder_editor(editor, sample.delta);
+        if (released_edge) activate_encoder_selection();
+        return;
+    }
     if (pressed_edge) {
         press_started_us = now;
         long_press_handled = false;
     }
-    if (sample.pressed && !long_press_handled &&
+    if ((sample.pressed || released_edge) && !long_press_handled &&
         now - press_started_us >= static_cast<int64_t>(board::kEncoderLongPressMs) * 1000) {
         long_press_handled = true;
         short_click_pending = false;
@@ -1527,7 +1606,9 @@ void encoder_read_cb(lv_indev_t*, lv_indev_data_t* data) {
             !wifi_setup_active) {
             encoder_playlist_delta_pending = std::clamp<int32_t>(
                 encoder_playlist_delta_pending + sample.delta, -1000, 1000);
-        } else if (encoder_navigation_mode) {
+        } else if (encoder_navigation_mode || wifi_setup_active ||
+                   active_page != app::ui_contract::PageId::Player ||
+                   active_overlay != app::ui_contract::OverlayId::Count) {
             data->enc_diff = sample.delta;
         } else {
             app::Command command{};
@@ -2343,6 +2424,7 @@ void refresh_clock_settings_controls() {
 
 void clock_keyboard_hide() {
     if (!settings_clock_keyboard) return;
+    leave_keyboard(settings_clock_keyboard);
     lv_keyboard_set_textarea(settings_clock_keyboard, nullptr);
     lv_obj_set_hidden(settings_clock_keyboard, true);
 }
@@ -3185,11 +3267,45 @@ void activate_encoder_selection() {
     lv_group_t* group = active_focus_group();
     lv_obj_t* focused = group ? lv_group_get_focused(group) : nullptr;
     if (!focused || lv_obj_has_state(focused, LV_STATE_DISABLED)) return;
-    // lv_group_send_data(LV_KEY_ENTER) only generates LV_EVENT_KEY. Ordinary
-    // buttons are activated by the same pressed/released/clicked sequence as
-    // touch, while dropdowns consume RELEASED to open or confirm a choice.
+    if (lv_obj_check_type(focused, &lv_slider_class)) {
+        lv_group_set_editing(group, !lv_group_get_editing(group));
+        return;
+    }
+    if (lv_obj_check_type(focused, &lv_dropdown_class)) {
+        // LVGL commits its provisional selection and emits VALUE_CHANGED
+        // with the selected index on RELEASED.
+        if (lv_dropdown_is_open(focused)) lv_obj_send_event(focused, LV_EVENT_RELEASED, encoder_input);
+        else lv_dropdown_open(focused);
+        return;
+    }
+    lv_obj_t* keyboard = nullptr;
+    if (lv_obj_check_type(focused, &lv_keyboard_class)) {
+        keyboard = focused;
+        if (lv_group_get_editing(group)) {
+            uint32_t key = lv_keyboard_get_selected_button(keyboard);
+            if (key != LV_BUTTONMATRIX_BUTTON_NONE)
+                lv_obj_send_event(keyboard, LV_EVENT_VALUE_CHANGED, &key);
+            return;
+        }
+    } else if (lv_obj_check_type(focused, &lv_textarea_class)) {
+        if (focused == settings_clock_ntp_input) keyboard = settings_clock_keyboard;
+        else if (focused == settings_weather_input) keyboard = settings_weather_keyboard;
+        else if (focused == bluetooth_alias_input) keyboard = bluetooth_keyboard;
+        else if (focused == wifi_name_input || focused == wifi_password_input) keyboard = wifi_keyboard;
+        if (keyboard) lv_obj_send_event(focused, LV_EVENT_CLICKED, encoder_input);
+    }
+    if (keyboard && lv_keyboard_get_textarea(keyboard) && lv_obj_is_visible(keyboard)) {
+        lv_group_focus_obj(keyboard);
+        lv_group_set_editing(group, true);
+        lv_obj_add_state(keyboard, LV_STATE_FOCUS_KEY);
+        if (lv_keyboard_get_selected_button(keyboard) == LV_BUTTONMATRIX_BUTTON_NONE)
+            lv_group_send_data(group, LV_KEY_RIGHT);
+        return;
+    }
     lv_obj_send_event(focused, LV_EVENT_PRESSED, encoder_input);
+    if (!lv_obj_is_valid(focused)) return;
     lv_obj_send_event(focused, LV_EVENT_RELEASED, encoder_input);
+    if (!lv_obj_is_valid(focused)) return;
     lv_obj_send_event(focused, LV_EVENT_CLICKED, encoder_input);
     ESP_LOGI(kTag, "encoder short click: activate focused control");
 }
@@ -4095,7 +4211,7 @@ bool activate_playlist_index(size_t index) {
         }
         const net::DlnaEntrySummary& entry = dlna_entry_scratch;
         if (entry.kind == net::dlna::EntryKind::Container) {
-            if (dlna_history_depth >= dlna_history.size()) {
+            if (dlna_history_depth >= kDlnaHistoryCapacity) {
                 set_translated_label(playlist_status_label,
                                      app::TextId::DlnaDepthLimit);
                 lv_obj_set_hidden(playlist_status_label, false);
@@ -5051,6 +5167,10 @@ bool panel_player_page() {
 }
 
 void panel_move(int delta) {
+    if (auto* editor = focused_encoder_editor()) {
+        turn_encoder_editor(editor, delta);
+        return;
+    }
     using namespace app::ui_contract;
     if (encoder_playlist_list_mode && active_page == PageId::Playlist &&
         active_overlay == OverlayId::Count && !wifi_setup_active) {
@@ -5212,9 +5332,27 @@ void poll_panel_controls() {
 }
 #endif
 
+uint16_t remote_number = 0;
+int64_t remote_number_deadline = 0;
+app::ui_contract::MediaSource remote_number_source{};
+
+void finish_remote_number(int64_t now) {
+    if (!remote_number_deadline || now < remote_number_deadline) return;
+    remote_number_deadline = 0;
+    if (standby_active || alarm_active || wifi_setup_active || power_notice_active ||
+        shown_media_source != remote_number_source || remote_number > shown_station_total ||
+        active_overlay != app::ui_contract::OverlayId::Count || !remote_number) return;
+    app::Command command{};
+    command.kind = app::CommandKind::PlayStation;
+    command.media_source = shown_media_source;
+    command.station_index = remote_number - 1;
+    app::post_command(command);
+}
+
 void dispatch_remote_action(app::RemoteAction action) {
     using app::RemoteAction;
     using app::ui_contract::ActionId;
+    if (action < RemoteAction::Digit1 || action > RemoteAction::Digit0) remote_number_deadline = 0;
     if (alarm_active) {
         switch (action) {
         case RemoteAction::Power:
@@ -5232,8 +5370,7 @@ void dispatch_remote_action(app::RemoteAction action) {
             if (lv_group_t* group = active_focus_group()) lv_group_focus_next(group);
             break;
         case RemoteAction::Ok:
-            if (lv_group_t* group = active_focus_group())
-                lv_group_send_data(group, LV_KEY_ENTER);
+            activate_encoder_selection();
             break;
         default:
             break;
@@ -5252,10 +5389,15 @@ void dispatch_remote_action(app::RemoteAction action) {
             return;
         }
     }
+    const bool player_home = active_page == app::ui_contract::PageId::Player &&
+        active_overlay == app::ui_contract::OverlayId::Count && !wifi_setup_active;
     switch (action) {
     case RemoteAction::Power: dispatch_action(ActionId::ToggleStandby); break;
     case RemoteAction::PlayPause: dispatch_action(ActionId::TogglePlayPause); break;
-    case RemoteAction::Back: dispatch_action(ActionId::Back); break;
+    case RemoteAction::Back:
+        if (player_home && encoder_navigation_mode) set_encoder_navigation_mode(false);
+        else dispatch_action(ActionId::Back);
+        break;
     case RemoteAction::Previous: dispatch_action(ActionId::Previous); break;
     case RemoteAction::Playlist: dispatch_action(ActionId::OpenPlaylist); break;
     case RemoteAction::Next: dispatch_action(ActionId::Next); break;
@@ -5272,14 +5414,31 @@ void dispatch_remote_action(app::RemoteAction action) {
     case RemoteAction::Home: dispatch_action(ActionId::OpenPlayer); break;
     case RemoteAction::Up:
     case RemoteAction::Left:
-        if (lv_group_t* group = active_focus_group()) lv_group_focus_prev(group);
-        break;
     case RemoteAction::Down:
-    case RemoteAction::Right:
-        if (lv_group_t* group = active_focus_group()) lv_group_focus_next(group);
+    case RemoteAction::Right: {
+        const bool forward = action == RemoteAction::Down || action == RemoteAction::Right;
+        if (player_home && !encoder_navigation_mode) {
+            handle_encoder_mode_toggle();
+            break;
+        }
+        if (encoder_playlist_list_mode && active_page == app::ui_contract::PageId::Playlist &&
+            active_overlay == app::ui_contract::OverlayId::Count) {
+            move_playlist_cursor(forward ? 1 : -1);
+        } else if (lv_group_t* group = active_focus_group()) {
+            auto* focused = lv_group_get_focused(group);
+            if (focused && ((lv_obj_check_type(focused, &lv_dropdown_class) && lv_dropdown_is_open(focused)) ||
+                            lv_group_get_editing(group))) {
+                lv_group_send_data(group, forward ? LV_KEY_RIGHT : LV_KEY_LEFT);
+            } else if (forward) lv_group_focus_next(group);
+            else lv_group_focus_prev(group);
+        }
         break;
+    }
     case RemoteAction::Ok:
-        if (lv_group_t* group = active_focus_group()) lv_group_send_data(group, LV_KEY_ENTER);
+        if (player_home && !encoder_navigation_mode) {
+            dispatch_action(ActionId::OpenPlaylist);
+            set_encoder_playlist_list_mode(true, true);
+        } else activate_encoder_selection();
         break;
     case RemoteAction::VolumeDown: {
         app::Command command{};
@@ -5304,7 +5463,21 @@ void dispatch_remote_action(app::RemoteAction action) {
     case RemoteAction::Digit6:
     case RemoteAction::Digit7:
     case RemoteAction::Digit8:
-    case RemoteAction::Digit9:
+    case RemoteAction::Digit9: {
+        using app::ui_contract::MediaSource;
+        if ((shown_media_source != MediaSource::Web && shown_media_source != MediaSource::Sd) ||
+            wifi_setup_active || active_overlay != app::ui_contract::OverlayId::Count) break;
+        const int64_t now = esp_timer_get_time();
+        const int digit = action == RemoteAction::Digit0 ? 0 :
+            static_cast<int>(action) - static_cast<int>(RemoteAction::Digit1) + 1;
+        if (now >= remote_number_deadline || shown_media_source != remote_number_source)
+            remote_number = 0;
+        const unsigned next = remote_number * 10U + digit;
+        remote_number = next <= UINT16_MAX ? next : digit;
+        remote_number_source = shown_media_source;
+        remote_number_deadline = now + 1200000;
+        break;
+    }
     case RemoteAction::Count:
         // The semantic mapping remains stable while these backend models are
         // added.  Learned keys do not need to be taught again later.
@@ -5763,6 +5936,7 @@ void open_settings_menu(SettingsMenuId menu) {
         lv_obj_set_hidden(settings_clock_dst_label, false);
         refresh_clock_settings_controls();
         lv_group_add_obj(group, settings_clock_ntp_input);
+        lv_group_add_obj(group, settings_clock_keyboard);
         lv_group_add_obj(group, settings_clock_zone_dropdown);
         lv_group_add_obj(group, settings_clock_format_dropdown);
     } else if (menu == SettingsMenuId::Network) {
@@ -7412,6 +7586,7 @@ void render_bluetooth_settings() {
 
 void bluetooth_alias_keyboard_hide() {
     if (!bluetooth_keyboard) return;
+    leave_keyboard(bluetooth_keyboard);
     lv_obj_set_hidden(bluetooth_keyboard, true);
     lv_keyboard_set_textarea(bluetooth_keyboard, nullptr);
 }
@@ -7873,6 +8048,7 @@ void build_bluetooth_settings_overlay() {
 
 void weather_keyboard_hide() {
     if (!settings_weather_keyboard) return;
+    leave_keyboard(settings_weather_keyboard);
     lv_obj_set_hidden(settings_weather_keyboard, true);
     lv_keyboard_set_textarea(settings_weather_keyboard, nullptr);
 }
@@ -8571,7 +8747,7 @@ void build_settings_menu_overlay() {
                              kSmallLandscape ? 5 : 8, 0);
     lv_obj_set_scroll_on_focus(settings_weather_input, false);
     lv_obj_add_event_cb(settings_weather_input, weather_location_focus_cb,
-                        LV_EVENT_FOCUSED, nullptr);
+                        LV_EVENT_CLICKED, nullptr);
 
     settings_weather_clear = lv_button_create(card);
     lv_obj_set_size(settings_weather_clear,
@@ -9705,7 +9881,12 @@ void build_artwork_detail_overlay() {
     lv_obj_set_style_radius(information, 0, 0);
     lv_obj_set_style_pad_all(information, kArtworkDetailInfoPadding, 0);
     lv_obj_set_scrollable(information, false);
+#if defined(FUSIONBEAT_TOUCH_AXS15231B)
+    // Taps between the transport buttons belong to the sidebar, not the dismiss backdrop.
+    lv_obj_set_clickable(information, true);
+#else
     lv_obj_set_clickable(information, false);
+#endif
 
     artwork_detail_station = lv_label_create(information);
     lv_obj_set_size(artwork_detail_station, kArtworkDetailContentWidth,
@@ -9795,6 +9976,12 @@ void build_artwork_detail_overlay() {
     lv_obj_set_scrollable(transport, false);
     lv_obj_set_clickable(transport, false);
 
+#if defined(FUSIONBEAT_TOUCH_AXS15231B)
+    // Preserve the visible controls and their centres, but let the transport row
+    // receive touches below the glyphs right down to the physical glass edge.
+    lv_obj_set_height(transport, 62);
+    lv_obj_set_y(transport, 247);
+#endif
     const int detail_button_width = 40;
     const int detail_button_height = kSmallLandscape ? 34 : 38;
     make_icon_button(transport, LV_SYMBOL_PREV, detail_button_width,
@@ -9807,6 +9994,11 @@ void build_artwork_detail_overlay() {
     make_icon_button(transport, LV_SYMBOL_NEXT, detail_button_width,
                      detail_button_height,
                      ControlId::Next, ActionId::Next, group);
+#if defined(FUSIONBEAT_TOUCH_AXS15231B)
+    for (uint32_t i = 0; i < lv_obj_get_child_count(transport); ++i) {
+        lv_obj_set_ext_click_area(lv_obj_get_child(transport, i), 8);
+    }
+#endif
 }
 
 void build_skeleton_overlays() {
@@ -10304,7 +10496,17 @@ void build_wifi_screen() {
     lv_obj_align(wifi_keyboard, LV_ALIGN_TOP_LEFT, kSmallLandscape ? 4 : 8,
                  kSmallLandscape ? 96 : (kCompactLandscape ? 106 : 108));
     lv_obj_set_style_bg_opa(wifi_keyboard, LV_OPA_COVER, 0);
-    lv_obj_add_event_cb(wifi_keyboard, wifi_submit_cb, LV_EVENT_READY, nullptr);
+    lv_obj_add_event_cb(wifi_keyboard, [](lv_event_t* e) {
+        auto* field = lv_keyboard_get_textarea(wifi_keyboard);
+        const bool encoder_edit = focused_encoder_editor() == wifi_keyboard;
+        if (encoder_edit) leave_keyboard(wifi_keyboard);
+        if (encoder_edit && field == wifi_name_input) {
+            lv_group_focus_obj(wifi_password_input);
+            lv_keyboard_set_textarea(wifi_keyboard, wifi_password_input);
+        } else wifi_submit_cb(e);
+    }, LV_EVENT_READY, nullptr);
+    lv_obj_add_event_cb(wifi_keyboard, [](lv_event_t*) { leave_keyboard(wifi_keyboard); },
+                        LV_EVENT_CANCEL, nullptr);
     add_focus(wifi_password_focus_group, wifi_keyboard);
 }
 
@@ -10430,568 +10632,7 @@ void update_wifi_screen() {
     }
 }
 
-void build_player_screen() {
-    lv_obj_t* screen = lv_screen_active();
-    bind_page(app::ui_contract::PageId::Player, screen);
-    themed_background(screen, ColorRole::Background);
-    lv_obj_set_style_bg_opa(screen, LV_OPA_COVER, 0);
-    lv_obj_set_style_pad_all(screen, 0, 0);
-    lv_obj_set_layout(screen, LV_LAYOUT_NONE);
-    lv_obj_set_scrollable(screen, false);
-
-    player_sheet = lv_obj_create(screen);
-    lv_obj_set_size(player_sheet, board::kWidth, board::kHeight);
-    lv_obj_set_pos(player_sheet, 0, 0);
-    themed_background(player_sheet, ColorRole::Background);
-    lv_obj_set_style_bg_opa(player_sheet, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(player_sheet, 0, 0);
-    lv_obj_set_style_radius(player_sheet, 0, 0);
-    lv_obj_set_style_shadow_width(player_sheet, 0, 0);
-    lv_obj_set_style_pad_all(player_sheet,
-                             (kCompactLandscape || kSmallLandscape) ? 2 : 8, 0);
-    lv_obj_set_style_pad_row(player_sheet, kSmallLandscape ? 1 : 2, 0);
-    lv_obj_set_style_pad_ver(player_sheet, kSmallLandscape ? 1 : (kCompactLandscape ? 2 : 5), 0);
-    lv_obj_set_flex_flow(player_sheet, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(player_sheet, false);
-
-    lv_obj_t* header = lv_obj_create(player_sheet);
-    constexpr int header_height = kSmallLandscape ? 30 : (kCompactLandscape ? 34 : 38);
-    lv_obj_set_size(header, lv_pct(100), header_height);
-    themed_background(header, ColorRole::Surface);
-    lv_obj_set_style_border_width(header, 0, 0);
-    lv_obj_set_style_radius(header, ui::theme::corner_radius, 0);
-    lv_obj_set_style_pad_all(header,
-                             (kCompactLandscape || kSmallLandscape) ? 0 : 2, 0);
-    lv_obj_set_scrollable(header, false);
-
-    settings_button = make_icon_button(
-        header, LV_SYMBOL_SETTINGS, kSmallLandscape ? 32 : 40,
-        kSmallLandscape ? 28 : 34,
-        app::ui_contract::ControlId::OpenSettings,
-        app::ui_contract::ActionId::OpenSettings, player_focus_group);
-    lv_obj_align(settings_button, LV_ALIGN_LEFT_MID, 0, 0);
-    style_header_button(settings_button);
-    constexpr int gear_reach = 24;
-    lv_obj_set_ext_click_area(settings_button, gear_reach);
-    lv_obj_set_style_text_font(lv_obj_get_child(settings_button, 0),
-                               &lv_font_montserrat_18, 0);
-
-    battery_button = lv_button_create(header);
-    lv_obj_set_size(battery_button, 96,
-                    kSmallLandscape ? 24 : 28);
-    lv_obj_align(battery_button,
-                 kSmallLandscape ? LV_ALIGN_LEFT_MID : LV_ALIGN_CENTER,
-                 kSmallLandscape ? 34 : 0, 0);
-    themed_background(battery_button, ColorRole::Primary);
-    lv_obj_set_style_radius(battery_button, 7, 0);
-    lv_obj_set_style_border_width(battery_button, 0, 0);
-    lv_obj_set_style_shadow_width(battery_button, 0, 0);
-    lv_obj_set_style_pad_all(battery_button, 2, 0);
-    lv_obj_set_style_pad_column(battery_button, 3, 0);
-    lv_obj_set_flex_flow(battery_button, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(battery_button, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    skin_adapter.bindAction(
-        battery_button, app::ui_contract::ActionId::OpenBatteryDetails);
-    battery_source_label = make_label(battery_button, ui::icon::radio, ColorRole::Accent);
-    lv_obj_set_style_text_font(battery_source_label, &fusionbeat_battery_source_18, 0);
-    battery_icon_label = make_label(battery_button, LV_SYMBOL_BATTERY_EMPTY,
-                                    ColorRole::OnPrimary);
-    lv_obj_set_style_text_font(battery_icon_label, &lv_font_montserrat_14, 0);
-    battery_percent_label = make_label(battery_button, "--%", ColorRole::OnPrimary);
-    lv_obj_set_style_opa(battery_icon_label, LV_OPA_40, 0);
-    lv_obj_set_style_opa(battery_percent_label, LV_OPA_40, 0);
-    style_header_button(battery_button);
-    bind_control(app::ui_contract::ControlId::HeaderBattery, battery_button);
-    bind_value(app::ui_contract::ValueId::BatteryIcon, battery_icon_label);
-    bind_value(app::ui_contract::ValueId::BatteryPercent, battery_percent_label);
-    add_focus(player_focus_group, battery_button);
-    render_header_battery(true);
-
-    lv_obj_t* wifi_button = make_icon_button(
-        header, "", kSmallLandscape ? 32 : 40,
-        kSmallLandscape ? 28 : 34,
-        app::ui_contract::ControlId::HeaderWifi,
-        app::ui_contract::ActionId::OpenWifiDetails, player_focus_group);
-    lv_obj_align(wifi_button, LV_ALIGN_RIGHT_MID, 0, 0);
-    style_header_button(wifi_button);
-    lv_obj_set_ext_click_area(wifi_button, 2);
-    wifi_signal_icon = lv_obj_get_child(wifi_button, 0);
-    lv_obj_set_size(wifi_signal_icon, 26, 18);
-    lv_obj_add_event_cb(wifi_signal_icon, draw_wifi_signal, LV_EVENT_DRAW_MAIN_END, nullptr);
-    bind_value(app::ui_contract::ValueId::WifiIcon, wifi_signal_icon);
-    lv_obj_t* bluetooth_button = make_icon_button(
-        header, LV_SYMBOL_BLUETOOTH, kSmallLandscape ? 32 : 40,
-        kSmallLandscape ? 28 : 34,
-        app::ui_contract::ControlId::HeaderBluetooth,
-        app::ui_contract::ActionId::OpenBluetoothDetails, player_focus_group);
-    lv_obj_align(bluetooth_button, LV_ALIGN_RIGHT_MID,
-                 kSmallLandscape ? -33 : -44, 0);
-    style_header_button(bluetooth_button);
-    lv_obj_set_ext_click_area(bluetooth_button, 2);
-    bluetooth_icon_label = lv_obj_get_child(bluetooth_button, 0);
-    lv_obj_set_style_text_font(bluetooth_icon_label, &lv_font_montserrat_18, 0);
-    lv_obj_set_style_opa(bluetooth_icon_label, LV_OPA_40, 0);
-    bind_value(app::ui_contract::ValueId::BluetoothIcon, bluetooth_icon_label);
-
-    // The clock is also the clean, radio-like entry point to weather, date and
-    // nameday details. Eight visible characters fit both HH:MM and "12:59 PM".
-    lv_obj_t* clock_button = make_icon_button(
-        header, "--:--", kSmallLandscape ? 62 : 76,
-        kSmallLandscape ? 28 : 34,
-        app::ui_contract::ControlId::OpenWeather,
-        app::ui_contract::ActionId::OpenWeather, player_focus_group);
-    lv_obj_align(clock_button, LV_ALIGN_RIGHT_MID,
-                 kSmallLandscape ? -66 : -88, 0);
-    lv_obj_set_ext_click_area(clock_button, 2);
-    style_header_button(clock_button);
-    clock_label = lv_obj_get_child(clock_button, 0);
-    lv_obj_set_size(clock_label, kSmallLandscape ? 58 : 72, 22);
-    lv_obj_center(clock_label);
-    lv_obj_set_style_text_font(clock_label, &fusionbeat_font_latin_14, 0);
-    lv_obj_set_style_text_align(clock_label, LV_TEXT_ALIGN_CENTER, 0);
-    bind_value(app::ui_contract::ValueId::Clock, clock_label);
-
-    lv_obj_t* card = lv_obj_create(player_sheet);
-    lv_obj_set_width(card, lv_pct(100));
-    lv_obj_set_flex_grow(card, 1);
-    themed_background(card, ColorRole::Surface);
-    lv_obj_set_style_border_width(card, 0, 0);
-    lv_obj_set_style_radius(card, ui::theme::corner_radius, 0);
-    lv_obj_set_style_pad_all(card, kSmallLandscape ? 2 :
-                             (kCompactLandscape ? 4 : 8), 0);
-    lv_obj_set_style_pad_ver(card, kSmallLandscape ? 0 : (kCompactLandscape ? 4 : 3), 0);
-    lv_obj_set_style_pad_column(card, kSmallLandscape ? 5 :
-                                (kCompactLandscape ? 7 : 10), 0);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
-    lv_obj_set_scrollable(card, false);
-
-    lv_obj_t* visual_column = lv_obj_create(card);
-    lv_obj_set_size(visual_column, kMainArtworkSize, lv_pct(100));
-    lv_obj_set_style_bg_opa(visual_column, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(visual_column, 0, 0);
-    lv_obj_set_style_pad_all(visual_column, 0, 0);
-    lv_obj_set_style_pad_row(visual_column, kSmallLandscape ? 2 :
-                             (kCompactLandscape ? 3 : 6), 0);
-    lv_obj_set_flex_flow(visual_column, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(visual_column, false);
-    if constexpr (kSmallLandscape) {
-        // On 320x240 the artwork and waveform cost almost a quarter of the
-        // useful width.  The full artwork remains one tap away in its detail
-        // view, while the player gives the station and track text priority.
-        lv_obj_set_hidden(visual_column, true);
-    }
-
-    // Album art is always square.  The remaining space in the left column is
-    // reserved for a cheap amplitude-history line, never an FFT/VU widget.
-    lv_obj_t* artwork = lv_obj_create(visual_column);
-    lv_obj_set_size(artwork, kMainArtworkSize, kMainArtworkSize);
-    themed_background(artwork, ColorRole::Background);
-    lv_obj_set_style_border_width(artwork, 0, 0);
-    lv_obj_set_style_radius(artwork, ui::theme::corner_radius, 0);
-    lv_obj_set_style_pad_all(artwork, 0, 0);
-    lv_obj_set_scrollable(artwork, false);
-    if constexpr (!kSmallLandscape) {
-        lv_obj_set_clickable(artwork, true);
-        skin_adapter.bindAction(artwork, app::ui_contract::ActionId::OpenArtworkDetail);
-        add_focus(player_focus_group, artwork);
-    }
-    bind_control(app::ui_contract::ControlId::Artwork, artwork);
-    bind_value(app::ui_contract::ValueId::Artwork, artwork);
-
-    lv_obj_t* disc = lv_obj_create(artwork);
-    lv_obj_set_size(disc, kSmallLandscape ? 64 : 116,
-                    kSmallLandscape ? 64 : 116);
-    lv_obj_center(disc);
-    themed_background(disc, ColorRole::Primary);
-    lv_obj_set_style_border_width(disc, 0, 0);
-    lv_obj_set_style_radius(disc, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_all(disc, 0, 0);
-    lv_obj_set_scrollable(disc, false);
-    lv_obj_set_clickable(disc, false);
-
-    lv_obj_t* disc_ring = lv_obj_create(disc);
-    lv_obj_set_size(disc_ring, kSmallLandscape ? 30 : 52,
-                    kSmallLandscape ? 30 : 52);
-    lv_obj_center(disc_ring);
-    themed_background(disc_ring, ColorRole::Background);
-    lv_obj_set_style_border_width(disc_ring, 0, 0);
-    lv_obj_set_style_radius(disc_ring, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_pad_all(disc_ring, 0, 0);
-    lv_obj_set_scrollable(disc_ring, false);
-    lv_obj_set_clickable(disc_ring, false);
-
-    lv_obj_t* disc_center = lv_obj_create(disc_ring);
-    lv_obj_set_size(disc_center, kSmallLandscape ? 10 : 20,
-                    kSmallLandscape ? 10 : 20);
-    lv_obj_center(disc_center);
-    themed_background(disc_center, ColorRole::Accent);
-    lv_obj_set_style_border_width(disc_center, 0, 0);
-    lv_obj_set_style_radius(disc_center, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_scrollable(disc_center, false);
-    lv_obj_set_clickable(disc_center, false);
-    artwork_placeholder = disc;
-
-    artwork_image = lv_image_create(artwork);
-    lv_obj_center(artwork_image);
-    lv_obj_set_hidden(artwork_image, true);
-    lv_obj_set_clickable(artwork_image, false);
-
-    lv_obj_t* waveform_panel = lv_obj_create(visual_column);
-    lv_obj_set_width(waveform_panel, kMainArtworkSize);
-    lv_obj_set_flex_grow(waveform_panel, 1);
-    themed_background(waveform_panel, ColorRole::Background);
-    lv_obj_set_style_border_width(waveform_panel, 0, 0);
-    lv_obj_set_style_radius(waveform_panel, ui::theme::corner_radius, 0);
-    lv_obj_set_style_pad_all(waveform_panel, 0, 0);
-    lv_obj_set_scrollable(waveform_panel, false);
-    std::fill(std::begin(waveform_amplitudes), std::end(waveform_amplitudes), 1);
-    waveform_line = lv_obj_create(waveform_panel);
-    lv_obj_remove_style_all(waveform_line);
-    lv_obj_set_size(waveform_line, kSmallLandscape ? 72 : 128,
-                    kSmallLandscape ? 24 : (kCompactLandscape ? 32 : 48));
-    lv_obj_center(waveform_line);
-    // With 25 bars across 128 px this leaves roughly a 2 px gap, so the
-    // waveform strokes are visually stronger than the space between them.
-    lv_obj_set_style_line_width(waveform_line, 3, 0);
-    lv_obj_set_style_line_opa(waveform_line, LV_OPA_COVER, 0);
-    themed_line(waveform_line, ColorRole::Accent);
-    lv_obj_add_event_cb(waveform_line, waveform_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
-    lv_obj_set_clickable(waveform_line, false);
-    lv_obj_set_hidden(waveform_line, true);
-    bind_value(app::ui_contract::ValueId::PlaybackActivity, waveform_line);
-
-    lv_obj_t* details = lv_obj_create(card);
-    lv_obj_set_height(details, lv_pct(100));
-    lv_obj_set_flex_grow(details, 1);
-    lv_obj_set_style_bg_opa(details, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(details, 0, 0);
-    lv_obj_set_style_pad_all(details, 0, 0);
-    lv_obj_set_style_pad_row(details, kSmallLandscape ? 1 :
-                             (kCompactLandscape ? 1 : 2), 0);
-    lv_obj_set_flex_flow(details, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_scrollable(details, false);
-
-    lv_obj_t* source_row = lv_obj_create(details);
-    lv_obj_set_size(source_row, lv_pct(100), kSmallLandscape ? 17 :
-                    (kCompactLandscape ? 16 : 18));
-    lv_obj_set_style_bg_opa(source_row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(source_row, 0, 0);
-    lv_obj_set_style_pad_all(source_row, 0, 0);
-    lv_obj_set_flex_flow(source_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(source_row, LV_FLEX_ALIGN_SPACE_BETWEEN,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_t* source_name = make_translated_label(
-        source_row, app::TextId::RadioSource, kPlayerInfoRole);
-    lv_obj_set_style_text_font(source_name, &fusionbeat_font_latin_12, 0);
-    bind_value(app::ui_contract::ValueId::SourceName, source_name);
-    lv_obj_t* output_name = make_translated_label(
-        source_row, output_text(shown_audio_output), kPlayerInfoRole);
-    lv_obj_set_style_text_font(output_name, &fusionbeat_font_latin_12, 0);
-    bind_value(app::ui_contract::ValueId::OutputName, output_name);
-    if constexpr (kSmallLandscape) {
-        // The output remains available from its dedicated bottom control and
-        // information popup. Hiding this duplicate keeps the compact status
-        // row from colliding with the source and station counter.
-        lv_obj_set_hidden(output_name, true);
-    }
-    station_label = make_label(source_row, "0 / 0", kPlayerInfoRole);
-    lv_obj_set_style_text_font(station_label, &fusionbeat_font_latin_12, 0);
-
-    lv_obj_t* title_row = lv_obj_create(details);
-    lv_obj_set_size(title_row, lv_pct(100), kSmallLandscape ? 22 :
-                    (kCompactLandscape ? 26 : 30));
-    lv_obj_set_style_bg_opa(title_row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(title_row, 0, 0);
-    lv_obj_set_style_pad_all(title_row, 0, 0);
-    lv_obj_set_style_pad_column(title_row, 5, 0);
-    lv_obj_set_flex_flow(title_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(title_row, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(title_row, false);
-    lv_obj_set_clickable(title_row, false);
-
-    // A shared template keeps all potentially long metadata calm: wait five
-    // seconds, make one complete circular pass, then wait again.
-    lv_anim_init(&metadata_scroll_animation);
-    lv_anim_set_delay(&metadata_scroll_animation, kMetadataScrollPauseMs);
-    lv_anim_set_repeat_count(&metadata_scroll_animation, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_set_repeat_delay(&metadata_scroll_animation, kMetadataScrollPauseMs);
-
-    title_label = make_translated_label(title_row, app::TextId::NoPlaylist,
-                                        ColorRole::Accent);
-    lv_obj_set_height(title_label, kSmallLandscape ? 22 :
-                      (kCompactLandscape ? 22 : 24));
-    lv_obj_set_flex_grow(title_label, 1);
-    lv_obj_set_style_text_font(title_label, &fusionbeat_font_latin_16, 0);
-    lv_obj_set_style_text_letter_space(title_label, 1, 0);
-    themed_text_weight(title_label, ColorRole::Accent);
-    lv_obj_set_style_anim(title_label, &metadata_scroll_animation, 0);
-    lv_label_set_long_mode(title_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    bind_value(app::ui_contract::ValueId::StationName, title_label);
-
-    favorite_button = make_icon_button(
-        title_row, ui::icon::star_outline, kSmallLandscape ? 28 : 34,
-        kSmallLandscape ? 20 : (kCompactLandscape ? 24 : 28),
-        app::ui_contract::ControlId::AddFavorite,
-        app::ui_contract::ActionId::ToggleFavorite, player_focus_group);
-    lv_obj_set_style_pad_all(favorite_button, 0, 0);
-    style_header_button(favorite_button);
-    lv_obj_set_style_bg_opa(favorite_button, LV_OPA_TRANSP, LV_STATE_CHECKED);
-    favorite_icon_label = lv_obj_get_child(favorite_button, 0);
-    lv_obj_set_style_text_font(favorite_icon_label, &fusionbeat_stars_18, 0);
-    bind_value(app::ui_contract::ValueId::FavoriteState, favorite_button);
-
-    // Keep the favorites-list shortcut directly below the add/remove button.
-    // Both buttons use semantic bindings, so an imported skin can reposition
-    // them without changing playlist behavior.
-    lv_obj_t* artist_row = lv_obj_create(details);
-    lv_obj_set_size(artist_row, lv_pct(100), kSmallLandscape ? 19 :
-                    (kCompactLandscape ? 21 : 24));
-    lv_obj_set_style_bg_opa(artist_row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(artist_row, 0, 0);
-    lv_obj_set_style_pad_all(artist_row, 0, 0);
-    lv_obj_set_style_pad_column(artist_row, 5, 0);
-    lv_obj_set_flex_flow(artist_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(artist_row, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(artist_row, false);
-    lv_obj_set_clickable(artist_row, false);
-
-    metadata_label = make_translated_label(artist_row, app::TextId::NoTrackInfo,
-                                            ColorRole::Muted);
-    lv_obj_set_height(metadata_label, kSmallLandscape ? 19 :
-                      (kCompactLandscape ? 20 : 24));
-    lv_obj_set_flex_grow(metadata_label, 1);
-    lv_obj_set_style_text_font(metadata_label, &fusionbeat_font_latin_14, 0);
-    lv_obj_set_style_anim(metadata_label, &metadata_scroll_animation, 0);
-    lv_label_set_long_mode(metadata_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    bind_value(app::ui_contract::ValueId::Artist, metadata_label);
-
-    lv_obj_t* favorites_list_button = make_icon_button(
-        artist_row, LV_SYMBOL_LIST, kSmallLandscape ? 28 : 34,
-        kSmallLandscape ? 18 : 22,
-        app::ui_contract::ControlId::OpenFavorites,
-        app::ui_contract::ActionId::OpenFavorites, player_focus_group);
-    style_header_button(favorites_list_button);
-    render_favorite();
-
-    track_title_label = make_label(details, "", kTrackTitleRole);
-    lv_obj_set_size(track_title_label, lv_pct(100),
-                    kSmallLandscape ? 22 : (kCompactLandscape ? 22 : 24));
-    lv_obj_set_style_text_font(track_title_label, &fusionbeat_font_latin_16, 0);
-    themed_text_weight(track_title_label, kTrackTitleRole);
-    lv_obj_set_style_anim(track_title_label, &metadata_scroll_animation, 0);
-    lv_label_set_long_mode(track_title_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
-    if constexpr (kSmallLandscape) {
-        for (auto* label : {title_label, metadata_label, track_title_label}) {
-            lv_obj_set_clickable(label, true);
-            skin_adapter.bindAction(label, app::ui_contract::ActionId::OpenArtworkDetail);
-        }
-    }
-    bind_value(app::ui_contract::ValueId::Title, track_title_label);
-
-    state_label = make_translated_label(details, app::TextId::Stopped, ColorRole::Positive);
-    lv_obj_set_size(state_label, lv_pct(100), kSmallLandscape ? 17 :
-                    (kCompactLandscape ? 16 : 18));
-    lv_obj_set_style_text_font(state_label, &fusionbeat_font_latin_12, 0);
-    lv_label_set_long_mode(state_label, LV_LABEL_LONG_DOT);
-    bind_value(app::ui_contract::ValueId::PlaybackState, state_label);
-
-    lv_obj_t* volume_row = lv_obj_create(details);
-    constexpr int volumeRowHeight = kSmallLandscape ? 20 : (kCompactLandscape ? 22 : 26);
-    constexpr int audioInfoHeight = kSmallLandscape ? 17 : (kCompactLandscape ? 16 : 18);
-    constexpr int trackEndInset = 12;
-    lv_obj_set_size(volume_row, lv_pct(100), kSmallLandscape ? 20 :
-                    (kCompactLandscape ? 22 : 26));
-    lv_obj_set_style_min_height(volume_row, volumeRowHeight, 0);
-    lv_obj_set_style_max_height(volume_row, volumeRowHeight + 12, 0);
-    lv_obj_set_flex_grow(volume_row, 3);
-    lv_obj_set_style_bg_opa(volume_row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(volume_row, 0, 0);
-    lv_obj_set_style_pad_all(volume_row, 0, 0);
-    lv_obj_set_style_pad_right(volume_row, trackEndInset, 0);
-    lv_obj_set_style_pad_column(volume_row, trackEndInset, 0);
-    lv_obj_set_flex_flow(volume_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(volume_row, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    mute_button = make_icon_button(
-        volume_row, LV_SYMBOL_VOLUME_MID, kSmallLandscape ? 26 : 30,
-        kSmallLandscape ? 20 : 22,
-        app::ui_contract::ControlId::Mute,
-        app::ui_contract::ActionId::ToggleMute, player_focus_group, true);
-    themed_background(mute_button, ColorRole::Active, LV_STATE_CHECKED);
-    mute_label = lv_obj_get_child(mute_button, 0);
-    volume_slider = lv_slider_create(volume_row);
-    lv_obj_set_height(volume_slider, 10);
-    lv_obj_set_style_pad_all(volume_slider, 5, LV_PART_KNOB);
-    lv_obj_set_flex_grow(volume_slider, 1);
-    lv_slider_set_range(volume_slider, 0, 100);
-    lv_slider_set_value(volume_slider, shown_volume_percent, LV_ANIM_OFF);
-    lv_obj_set_ext_click_area(volume_slider, 6);
-    lv_obj_add_event_cb(volume_slider, volume_slider_cb, LV_EVENT_VALUE_CHANGED, nullptr);
-    add_focus(player_focus_group, volume_slider);
-    bind_control(app::ui_contract::ControlId::Volume, volume_slider);
-    bind_value(app::ui_contract::ValueId::VolumeLevel, volume_slider);
-
-    telemetry_row = lv_obj_create(details);
-    lv_obj_set_size(telemetry_row, lv_pct(100),
-                    kSmallLandscape ? 17 : (kCompactLandscape ? 16 : 18));
-    lv_obj_set_style_bg_opa(telemetry_row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(telemetry_row, 0, 0);
-    lv_obj_set_style_pad_all(telemetry_row, 0, 0);
-    lv_obj_set_style_pad_right(telemetry_row, trackEndInset, 0);
-    lv_obj_set_style_pad_column(telemetry_row, 6, 0);
-    lv_obj_set_flex_flow(telemetry_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(telemetry_row, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    buffer_label = make_label(telemetry_row, "", kPlayerInfoRole);
-    lv_obj_set_width(buffer_label, kSmallLandscape ? 72 : 92);
-    lv_obj_set_style_text_font(buffer_label, &fusionbeat_font_latin_12, 0);
-    buffer_bar = lv_bar_create(telemetry_row);
-    lv_obj_set_height(buffer_bar, 6);
-    lv_obj_set_flex_grow(buffer_bar, 1);
-    lv_bar_set_range(buffer_bar, 0, 100);
-    lv_bar_set_value(buffer_bar, 0, LV_ANIM_OFF);
-    themed_background(buffer_bar, ColorRole::Background, LV_PART_MAIN);
-    themed_background(buffer_bar, ColorRole::Accent, LV_PART_INDICATOR);
-    lv_obj_set_style_border_width(buffer_bar, 0, LV_PART_MAIN);
-    bind_value(app::ui_contract::ValueId::BufferLevel, buffer_bar);
-
-    // Occupies the same single row as Web buffer telemetry. Only one of the
-    // two rows participates in flex layout for the active source.
-    progress_row = lv_obj_create(details);
-    lv_obj_set_size(progress_row, lv_pct(100), kSmallLandscape ? 17 :
-                    (kCompactLandscape ? 16 : 18));
-    lv_obj_set_style_bg_opa(progress_row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(progress_row, 0, 0);
-    lv_obj_set_style_pad_all(progress_row, 0, 0);
-    lv_obj_set_style_pad_column(progress_row, 6, 0);
-    lv_obj_set_flex_flow(progress_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(progress_row, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    progress_slider = lv_slider_create(progress_row);
-    lv_obj_set_height(progress_slider, 9);
-    lv_obj_set_flex_grow(progress_slider, 1);
-    lv_slider_set_range(progress_slider, 0, 1000);
-    lv_slider_set_value(progress_slider, 0, LV_ANIM_OFF);
-    lv_obj_set_ext_click_area(progress_slider, 7);
-    lv_obj_add_event_cb(progress_slider, progress_slider_cb, LV_EVENT_PRESSED, nullptr);
-    lv_obj_add_event_cb(progress_slider, progress_slider_cb, LV_EVENT_RELEASED, nullptr);
-    themed_background(progress_slider, ColorRole::Background, LV_PART_MAIN);
-    themed_background(progress_slider, ColorRole::Accent, LV_PART_INDICATOR);
-    lv_obj_set_style_border_width(progress_slider, 0, LV_PART_MAIN);
-    add_focus(player_focus_group, progress_slider);
-    bind_control(app::ui_contract::ControlId::Timeline, progress_slider);
-    bind_value(app::ui_contract::ValueId::PlaybackPosition, progress_slider);
-    progress_label = make_label(progress_row, "0:00 / 0:00", ColorRole::Muted);
-    lv_obj_set_width(progress_label, 94);
-    lv_obj_set_style_text_font(progress_label, &fusionbeat_font_latin_12, 0);
-    lv_obj_set_style_text_align(progress_label, LV_TEXT_ALIGN_RIGHT, 0);
-    lv_obj_set_hidden(progress_row, true);
-
-    lv_obj_t* audio_info_row = lv_obj_create(details);
-    lv_obj_set_size(audio_info_row, lv_pct(100),
-                    kSmallLandscape ? 17 : (kCompactLandscape ? 16 : 18));
-    lv_obj_set_style_min_height(audio_info_row, audioInfoHeight, 0);
-    lv_obj_set_style_max_height(audio_info_row, audioInfoHeight + 8, 0);
-    lv_obj_set_flex_grow(audio_info_row, 2);
-    lv_obj_set_style_bg_opa(audio_info_row, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(audio_info_row, 0, 0);
-    lv_obj_set_style_pad_all(audio_info_row, 0, 0);
-    lv_obj_set_flex_flow(audio_info_row, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(audio_info_row, LV_FLEX_ALIGN_START,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(audio_info_row, false);
-    audio_info_label = make_label(audio_info_row, "--", kPlayerInfoRole);
-    lv_obj_set_height(audio_info_label, kSmallLandscape ? 17 :
-                      (kCompactLandscape ? 16 : 18));
-    lv_obj_set_flex_grow(audio_info_label, 1);
-    lv_obj_set_style_text_font(audio_info_label, &fusionbeat_font_latin_12, 0);
-    lv_label_set_long_mode(audio_info_label, LV_LABEL_LONG_DOT);
-    bind_value(app::ui_contract::ValueId::AudioInfo, audio_info_label);
-
-    lv_obj_t* controls = lv_obj_create(player_sheet);
-    lv_obj_set_size(controls, lv_pct(100), kSmallLandscape ? 34 :
-                    (kCompactLandscape ? 42 : 44));
-    themed_background(controls, ColorRole::Surface);
-    lv_obj_set_style_border_width(controls, 0, 0);
-    lv_obj_set_style_radius(controls, ui::theme::corner_radius, 0);
-    lv_obj_set_style_pad_all(controls, kSmallLandscape ? 1 :
-                             (kCompactLandscape ? 2 : 3), 0);
-    lv_obj_set_style_pad_column(controls, kSmallLandscape ? 4 : 5, 0);
-    lv_obj_set_flex_flow(controls, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(controls, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(controls, false);
-
-    make_icon_button(controls, LV_SYMBOL_AUDIO, kSmallLandscape ? 34 : 48,
-                     kSmallLandscape ? 28 : 36,
-                     app::ui_contract::ControlId::SourcePicker,
-                     app::ui_contract::ActionId::OpenSourcePicker, player_focus_group);
-    shuffle_button = make_icon_button(
-        controls, LV_SYMBOL_SHUFFLE, kSmallLandscape ? 34 : 44,
-        kSmallLandscape ? 28 : 36,
-        app::ui_contract::ControlId::Shuffle,
-        app::ui_contract::ActionId::ToggleShuffle, player_focus_group, false);
-    themed_background(shuffle_button, ColorRole::Active, LV_STATE_CHECKED);
-    bind_value(app::ui_contract::ValueId::ShuffleState, shuffle_button);
-    make_icon_button(controls, LV_SYMBOL_PREV, kSmallLandscape ? 38 : 50,
-                     kSmallLandscape ? 28 : 36,
-                     app::ui_contract::ControlId::Previous,
-                     app::ui_contract::ActionId::Previous, player_focus_group);
-    lv_obj_t* play_button = make_icon_button(
-        controls, LV_SYMBOL_PLAY, kSmallLandscape ? 48 : 72,
-        kSmallLandscape ? 30 : 38,
-        app::ui_contract::ControlId::PlayPause,
-        app::ui_contract::ActionId::TogglePlayPause, player_focus_group);
-    play_label = lv_obj_get_child(play_button, 0);
-    make_icon_button(controls, LV_SYMBOL_NEXT, kSmallLandscape ? 38 : 50,
-                     kSmallLandscape ? 28 : 36,
-                     app::ui_contract::ControlId::Next,
-                     app::ui_contract::ActionId::Next, player_focus_group);
-    repeat_button = make_icon_button(
-        controls, LV_SYMBOL_LOOP, kSmallLandscape ? 34 : 44,
-        kSmallLandscape ? 28 : 36,
-        app::ui_contract::ControlId::Repeat,
-        app::ui_contract::ActionId::CycleRepeat, player_focus_group, false);
-    themed_background(repeat_button, ColorRole::Active, LV_STATE_CHECKED);
-    repeat_label = lv_obj_get_child(repeat_button, 0);
-    bind_value(app::ui_contract::ValueId::RepeatState, repeat_button);
-    make_icon_button(controls, LV_SYMBOL_VOLUME_MAX, kSmallLandscape ? 34 : 48,
-                     kSmallLandscape ? 28 : 36,
-                     app::ui_contract::ControlId::OutputPicker,
-                     app::ui_contract::ActionId::OpenOutputPicker, player_focus_group);
-
-    lv_obj_t* swipe_hint = lv_obj_create(player_sheet);
-    lv_obj_set_size(swipe_hint, lv_pct(100), kSmallLandscape ? 2 :
-                    (kCompactLandscape ? 3 : 5));
-    lv_obj_set_style_bg_opa(swipe_hint, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(swipe_hint, 0, 0);
-    lv_obj_set_style_pad_all(swipe_hint, 0, 0);
-    lv_obj_set_flex_flow(swipe_hint, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(swipe_hint, LV_FLEX_ALIGN_CENTER,
-                          LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_scrollable(swipe_hint, false);
-    lv_obj_t* swipe_handle = lv_obj_create(swipe_hint);
-    lv_obj_set_size(swipe_handle, kSmallLandscape ? 38 : 46,
-                    kSmallLandscape ? 2 : (kCompactLandscape ? 3 : 4));
-    themed_background(swipe_handle, ColorRole::Muted);
-    lv_obj_set_style_border_width(swipe_handle, 0, 0);
-    lv_obj_set_style_radius(swipe_handle, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_opa(swipe_handle, LV_OPA_60, 0);
-    lv_obj_set_clickable(swipe_handle, false);
-
-    // The header clips child hit targets. Give the strip immediately below
-    // the gear priority over the artwork without moving either visible item.
-    lv_obj_t* gear_extension = lv_obj_create(player_sheet);
-    lv_obj_remove_style_all(gear_extension);
-    lv_obj_set_floating(gear_extension, true);
-    lv_obj_set_scrollable(gear_extension, false);
-    lv_obj_set_size(gear_extension, (kSmallLandscape ? 32 : 40) + gear_reach, gear_reach);
-    lv_obj_set_pos(gear_extension, 0, header_height);
-    skin_adapter.bindAction(gear_extension, app::ui_contract::ActionId::OpenSettings);
-}
+#include <player_layout.inc>
 
 void apply_theme(app::ThemeMode mode) {
     if (mode != app::ThemeMode::Dark && mode != app::ThemeMode::Light) return;
@@ -11292,6 +10933,12 @@ void render_bluetooth() {
     render_bluetooth_settings();
 }
 
+void vu_meter_draw_cb(lv_event_t* event) {
+    fusionbeat_skin_draw_meter(event, vu_meter_style, vu_levels, vu_peaks,
+                              lv_color_hex(theme_color(ColorRole::Primary)),
+                              lv_color_hex(theme_color(ColorRole::Text)));
+}
+
 void waveform_draw_cb(lv_event_t* event) {
     lv_obj_t* object = lv_event_get_target_obj(event);
     lv_layer_t* layer = lv_event_get_layer(event);
@@ -11381,6 +11028,7 @@ void render_waveform(uint8_t level) {
 }
 
 void update_waveform_playback_state() {
+    if (!waveform_playback_active && !waveform_tone_active) update_stereo_meter(0, 0, true);
     if (!waveform_line) return;
     const bool active = waveform_playback_active || waveform_tone_active;
     if (active) {
@@ -11414,9 +11062,15 @@ void render_audio_format(const app::UiEvent& event) {
     char text[96]{};
     const unsigned long bitrate_kbps = event.bitrate_bps / 1000;
     if (bitrate_kbps > 0) {
-        std::snprintf(text, sizeof(text), "%s | %s | %ubit | %u.0 ch | %lukb/s",
-                      event.text, rate, event.bits_per_sample, event.channels,
-                      bitrate_kbps);
+        char bitrate[24]{};
+        if (bitrate_kbps >= 1000) {
+            const unsigned long hundredths = (bitrate_kbps + 5) / 10;
+            std::snprintf(bitrate, sizeof(bitrate), "%lu.%02luMb/s", hundredths / 100, hundredths % 100);
+        } else {
+            std::snprintf(bitrate, sizeof(bitrate), "%lukb/s", bitrate_kbps);
+        }
+        std::snprintf(text, sizeof(text), "%s | %s | %ubit | %u.0 ch | %s",
+                      event.text, rate, event.bits_per_sample, event.channels, bitrate);
     } else {
         std::snprintf(text, sizeof(text), "%s | %s | %ubit | %u.0 ch",
                       event.text, rate, event.bits_per_sample, event.channels);
@@ -11580,9 +11234,11 @@ void apply_event(const app::UiEvent& event) {
                 ? app::TextId::DlnaReady
                 : (event.playback == app::Playback::Playing
                        ? app::TextId::ConnectingRadio : app::TextId::RadioStopped));
-        lv_label_set_text(play_label, event.playback == app::Playback::Playing
+        if (play_label) {
+            lv_label_set_text(play_label, event.playback == app::Playback::Playing
                                           ? LV_SYMBOL_STOP : LV_SYMBOL_PLAY);
-        lv_obj_center(play_label);
+            lv_obj_center(play_label);
+        }
         if (artwork_detail_play_label) {
             lv_label_set_text(artwork_detail_play_label,
                               event.playback == app::Playback::Playing
@@ -11690,6 +11346,8 @@ void apply_event(const app::UiEvent& event) {
             refresh_artwork_detail_text();
         break;
     case app::UiEventKind::AudioLevelChanged:
+        if (waveform_playback_active || waveform_tone_active)
+            update_stereo_meter(event.audio_left, event.audio_right);
         render_waveform(event.audio_level);
         break;
     case app::UiEventKind::MetadataChanged:
@@ -12270,6 +11928,9 @@ void bind_skin_overlay_focus(app::ui_contract::OverlayId overlay,
     }
 }
 
+#if __has_include(<screens.inc>)
+#include <screens.inc>
+#else
 bool build_builtin_landscape_skin(ui::skin::BuildContext& context) {
     if (context.width != board::kWidth || context.height != board::kHeight) {
         ESP_LOGE(kTag, "built-in skin expects %ux%u, got %ux%u",
@@ -12299,6 +11960,7 @@ bool build_builtin_landscape_skin(ui::skin::BuildContext& context) {
     ui_build_yield();
     return true;
 }
+#endif
 
 #if FUSIONBEAT_LCD_WIDTH == 320 && FUSIONBEAT_LCD_HEIGHT == 240
 constexpr ui::skin::Definition kBuiltinSkin{
@@ -12325,6 +11987,9 @@ constexpr ui::skin::Definition kBuiltinSkin{
 
 void task(void* context) {
     wifi_manager = static_cast<net::SavedWifi*>(context);
+    dlna_history = static_cast<DlnaHistoryEntry*>(heap_caps_calloc(
+        kDlnaHistoryCapacity, sizeof(DlnaHistoryEntry), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    ESP_ERROR_CHECK(dlna_history ? ESP_OK : ESP_ERR_NO_MEM);
 #if defined(FUSIONBEAT_TOUCH_XPT2046)
     // XPT2046, LCD and SD share one SPI bus on the reference resistive board.
     // Keep the touch controller deselected while the LCD initializes.
@@ -12628,9 +12293,12 @@ void task(void* context) {
                 active_page != app::ui_contract::PageId::Player ||
                 active_overlay != app::ui_contract::OverlayId::Count) {
                 activate_encoder_selection();
+            } else {
+                dispatch_action(app::ui_contract::ActionId::TogglePlayPause);
             }
         }
         const int64_t started = esp_timer_get_time();
+        finish_remote_number(started);
         if (started >= next_wifi_refresh) {
             update_wifi_screen();
             next_wifi_refresh = started + 500000;

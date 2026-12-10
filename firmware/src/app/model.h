@@ -253,6 +253,7 @@ struct UiEvent {
     uint32_t duration_ms = 0;
     uint8_t pcm_percent;
     uint8_t audio_level = 0;
+    uint8_t audio_left = 0, audio_right = 0;
     uint8_t channels = 0;
     uint8_t bits_per_sample = 0;
     uint32_t sample_rate_hz = 0;

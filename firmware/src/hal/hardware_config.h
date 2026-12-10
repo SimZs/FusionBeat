@@ -7,14 +7,14 @@
 // Normalize the editable preprocessor profile into simple feature flags.
 #if defined(FUSIONBEAT_DISPLAY_ST7796) || defined(FUSIONBEAT_DISPLAY_ILI9341) || \
     defined(FUSIONBEAT_DISPLAY_ST7789) || defined(FUSIONBEAT_DISPLAY_ILI9488) || \
-    defined(FUSIONBEAT_DISPLAY_NV3041A)
+    (defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B))
 #define FUSIONBEAT_HAS_DISPLAY 1
 #else
 #define FUSIONBEAT_HAS_DISPLAY 0
 #endif
 
 #if defined(FUSIONBEAT_TOUCH_FT6X36) || defined(FUSIONBEAT_TOUCH_XPT2046) || \
-    defined(FUSIONBEAT_TOUCH_GT911)
+    defined(FUSIONBEAT_TOUCH_AXS15231B) || defined(FUSIONBEAT_TOUCH_GT911)
 #define FUSIONBEAT_HAS_TOUCH 1
 #else
 #define FUSIONBEAT_HAS_TOUCH 0
@@ -22,17 +22,17 @@
 
 #if (defined(FUSIONBEAT_TOUCH_FT6X36) + \
      defined(FUSIONBEAT_TOUCH_XPT2046) + \
-     defined(FUSIONBEAT_TOUCH_GT911)) > 1
+     defined(FUSIONBEAT_TOUCH_AXS15231B) + defined(FUSIONBEAT_TOUCH_GT911)) > 1
 #error "Select exactly one touch controller in myhardware.h"
 #endif
 
-#if defined(FUSIONBEAT_TOUCH_FT6X36) || defined(FUSIONBEAT_TOUCH_GT911)
+#if defined(FUSIONBEAT_TOUCH_FT6X36) || defined(FUSIONBEAT_TOUCH_GT911) || defined(FUSIONBEAT_TOUCH_AXS15231B)
 #define FUSIONBEAT_HAS_I2C_TOUCH 1
 #else
 #define FUSIONBEAT_HAS_I2C_TOUCH 0
 #endif
 
-#if defined(FUSIONBEAT_DISPLAY_NV3041A) && \
+#if (defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B)) && \
     (!defined(FUSIONBEAT_LCD_WIDTH) || !defined(FUSIONBEAT_LCD_HEIGHT) || \
      !defined(FUSIONBEAT_LCD_SPI_HOST) || !defined(FUSIONBEAT_LCD_SCK_GPIO) || \
      !defined(FUSIONBEAT_LCD_DATA0_GPIO) || \
@@ -48,7 +48,7 @@
      !defined(FUSIONBEAT_LCD_INVERT_COLORS) || \
      !defined(FUSIONBEAT_LCD_MADCTL) || \
      !defined(FUSIONBEAT_LCD_THEME_POLARITY_INVERTED))
-#error "The selected NV3041A display profile is incomplete in myhardware.h"
+#error "The selected QSPI display profile is incomplete in myhardware.h"
 #endif
 
 #if defined(FUSIONBEAT_ENCODER_EC11) && defined(FUSIONBEAT_ENCODER_MCP23017)
@@ -192,7 +192,7 @@
 #error "The selected touch profile is incomplete in myhardware.h"
 #endif
 
-#if defined(FUSIONBEAT_TOUCH_GT911) && \
+#if (defined(FUSIONBEAT_TOUCH_GT911) || defined(FUSIONBEAT_TOUCH_AXS15231B)) && \
     (!defined(FUSIONBEAT_TOUCH_RESET_GPIO) || \
      !defined(FUSIONBEAT_TOUCH_INTERRUPT_GPIO) || \
      !defined(FUSIONBEAT_TOUCH_I2C_ADDRESS) || \
@@ -200,7 +200,7 @@
      !defined(FUSIONBEAT_TOUCH_SWAP_XY) || \
      !defined(FUSIONBEAT_TOUCH_INVERT_X) || \
      !defined(FUSIONBEAT_TOUCH_INVERT_Y))
-#error "The selected GT911 touch profile is incomplete in myhardware.h"
+#error "The selected I2C touch profile is incomplete in myhardware.h"
 #endif
 
 #if defined(FUSIONBEAT_TOUCH_XPT2046) && \
@@ -358,13 +358,15 @@ static_assert(kBatteryDividerBottomOhm > 0);
 
 #if defined(FUSIONBEAT_DISPLAY_ST7796) || defined(FUSIONBEAT_DISPLAY_ILI9341) || \
     defined(FUSIONBEAT_DISPLAY_ST7789) || defined(FUSIONBEAT_DISPLAY_ILI9488) || \
-    defined(FUSIONBEAT_DISPLAY_NV3041A)
+    (defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B))
 #if defined(FUSIONBEAT_DISPLAY_ILI9488)
 inline constexpr const char* kDisplayControllerName = "ili9488";
 #elif defined(FUSIONBEAT_DISPLAY_ST7789)
 inline constexpr const char* kDisplayControllerName = "st7789";
 #elif defined(FUSIONBEAT_DISPLAY_ILI9341)
 inline constexpr const char* kDisplayControllerName = "ili9341";
+#elif defined(FUSIONBEAT_DISPLAY_AXS15231B)
+inline constexpr const char* kDisplayControllerName = "axs15231b";
 #elif defined(FUSIONBEAT_DISPLAY_NV3041A)
 inline constexpr const char* kDisplayControllerName = "nv3041a";
 #else
@@ -407,7 +409,7 @@ inline constexpr bool kNativeDisplayRotation180 =
 #else
 inline constexpr bool kNativeDisplayRotation180 = false;
 #endif
-#if defined(FUSIONBEAT_DISPLAY_NV3041A)
+#if (defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B))
 inline constexpr int kLcdData0 = FUSIONBEAT_LCD_DATA0_GPIO;
 inline constexpr int kLcdData1 = FUSIONBEAT_LCD_DATA1_GPIO;
 inline constexpr int kLcdData2 = FUSIONBEAT_LCD_DATA2_GPIO;
@@ -444,7 +446,7 @@ inline constexpr int kI2cScl = FUSIONBEAT_I2C_SCL_GPIO;
 inline constexpr bool kI2cInternalPullups = FUSIONBEAT_I2C_INTERNAL_PULLUPS != 0;
 #endif
 
-#if defined(FUSIONBEAT_TOUCH_FT6X36) || defined(FUSIONBEAT_TOUCH_GT911)
+#if defined(FUSIONBEAT_TOUCH_FT6X36) || defined(FUSIONBEAT_TOUCH_GT911) || defined(FUSIONBEAT_TOUCH_AXS15231B)
 inline constexpr int kTouchReset = FUSIONBEAT_TOUCH_RESET_GPIO;
 inline constexpr int kTouchInterrupt = FUSIONBEAT_TOUCH_INTERRUPT_GPIO;
 inline constexpr int kTouchAddress = FUSIONBEAT_TOUCH_I2C_ADDRESS;
@@ -577,7 +579,7 @@ inline constexpr int kSdCs = FUSIONBEAT_SD_CS_GPIO;
 inline constexpr int kSdClockHz = FUSIONBEAT_SD_SPI_CLOCK_HZ;
 inline constexpr uint8_t kSdScanMaxDepth = FUSIONBEAT_SD_SCAN_MAX_DEPTH;
 static_assert(kSdCs >= 0 && kSdClockHz > 0 && kSdScanMaxDepth > 0);
-#if !defined(FUSIONBEAT_DISPLAY_NV3041A)
+#if !defined(FUSIONBEAT_DISPLAY_NV3041A) && !defined(FUSIONBEAT_DISPLAY_AXS15231B)
 static_assert(!kSdSharesLcdSpi ||
                   (kSdSpiHost == kSpiHost && kSdSck == kLcdSck &&
                    kSdMosi == kLcdMosi && kSdMiso == kLcdMiso),
@@ -586,7 +588,10 @@ static_assert(!kSdSharesLcdSpi || kSdCs != kLcdCs,
               "The SD card and display need separate chip-select pins");
 #else
 static_assert(!kSdSharesLcdSpi,
-              "NV3041A QSPI and microSD cannot share one SPI bus");
+              "QSPI display and microSD cannot share one SPI bus");
+#endif
+#if defined(FUSIONBEAT_DISPLAY_AXS15231B)
+static_assert(kSpiHost != kSdSpiHost, "AXS15231B requires a dedicated SPI host");
 #endif
 #if defined(FUSIONBEAT_TOUCH_XPT2046)
 static_assert(!kSdSharesLcdSpi || kSdCs != kTouchCs,

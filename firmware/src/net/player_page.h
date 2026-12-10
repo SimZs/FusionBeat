@@ -25,7 +25,7 @@ header{flex:0 0 auto;position:relative;z-index:5;margin:0 -18px 12px;padding:12p
 }
 </style></head><body><div class="shell">
 <header><div class="brand"><i>FUSION</i>BEAT</div><nav><a class="active" href="/">Player</a><a id="playlist-editor-link" href="/playlist">Playlist editor</a><a href="/settings">Beállítások</a></nav><label class="web-language"><select id="web-language" aria-label="Nyelv"><option>🌐</option></select></label></header>
-<main><section class="player"><div class="art"><span id="fallback">♫</span><img id="logo" alt="Állomáslogó"></div><div class="details">
+<main><section class="player"><div class="art"><span id="fallback">♫</span><img id="logo" alt="" referrerpolicy="no-referrer"></div><div class="details">
 <div class="source-row"><select id="source" aria-label="Forrás"><option value="web">NET rádió</option><option value="sd">SD kártya</option><option value="dlna">DLNA</option><option value="bluetooth">Bluetooth</option></select><select id="output" aria-label="Kimenet"><option value="both">DAC + Bluetooth</option><option value="dac">Csak DAC</option><option value="bluetooth">Csak Bluetooth</option></select><span class="counter" id="counter">– / –</span></div>
 <div class="station" id="station">FusionBeat</div><div class="artist" id="artist"></div><div class="title" id="title">A lejátszó betöltése…</div>
 <input class="timeline" id="seek" type="range" min="0" max="1" value="0" aria-label="Lejátszási pozíció"><div class="time"><span id="elapsed">0:00</span><span id="duration">0:00</span></div>
@@ -46,7 +46,7 @@ async function loadEqualizer(){try{let s=await api('/api/settings'),e=s.equalize
 async function openEqualizer(){const panel=$('eq-panel');panel.hidden=false;$('eq-open').setAttribute('aria-expanded','true');await loadEqualizer()}
 function closeEqualizer(){$('eq-panel').hidden=true;$('eq-open').setAttribute('aria-expanded','false');$('eq-open').focus()}
 async function saveEqualizer(){if(eqSaving)return;eqSaving=true;$('eq-save').disabled=true;try{let b=[...document.querySelectorAll('.eq-band input')].map(x=>x.value),preset=Number($('eq-preset').value);if(preset===0)eqCustom=b.map(Number);await setting(`equalizer=${preset}\n${b.join('\n')}\n${eqCustom.join('\n')}`);$('eq-status').textContent=tr('Hangszín alkalmazva.')}catch(e){$('eq-status').textContent=e.message}finally{eqSaving=false;$('eq-save').disabled=false}}
-function audioText(s){if(!s.codec)return '–';let rate=s.sampleRate?`${(s.sampleRate/1000).toFixed(s.sampleRate%1000?1:0)} kHz`:'–';let text=`${s.codec}  |  ${rate}  |  ${s.bits||0} bit  |  ${s.channels||0}.0 ch`;const kbps=Math.floor(s.bitrate/1000);if(kbps>0)text+=`  |  ${kbps} kb/s`;return text}
+function audioText(s){if(!s.codec)return '–';let rate=s.sampleRate?`${(s.sampleRate/1000).toFixed(s.sampleRate%1000?1:0)} kHz`:'–';let text=`${s.codec}  |  ${rate}  |  ${s.bits||0} bit  |  ${s.channels||0}.0 ch`;const kbps=Math.floor(s.bitrate/1000);if(kbps>=1000)text+=`  |  ${(kbps/1000).toFixed(2)} Mb/s`;else if(kbps>0)text+=`  |  ${kbps} kb/s`;return text}
 function syncListActive(number,center){const host=$('list'),current=host.querySelector('.track.active'),next=host.querySelector(`.track[data-number="${Number(number)||0}"]`);if(current!==next){if(current)current.classList.remove('active');if(next)next.classList.add('active')}if(center&&next)requestAnimationFrame(()=>next.scrollIntoView({block:'center'}))}
 function playerListKey(s){return `${s.source}:${s.count}:${s.source==='web'?s.playlistRevision:0}`}
 function apply(s){const sourceChanged=s.source!==state.source,stationChanged=sourceChanged||s.station!==state.station;if(sourceChanged)$('list-search').value='';state=s;$('source').value=s.source;for(const option of $('output').options)option.disabled=s.hasBluetooth===false&&option.value!=='dac';$('output').value=s.output;$('dlna-library').hidden=s.source!=='dlna';const editor=$('playlist-editor-link'),editorLocked=s.source==='dlna';editor.classList.toggle('disabled',editorLocked);editor.setAttribute('aria-disabled',editorLocked?'true':'false');editor.title=editorLocked?tr('DLNA módban a NET rádió playlist-szerkesztője nem érhető el.'):'';$('counter').textContent=`${s.station||0} / ${s.count||0}`;$('station').textContent=s.stationName||tr({web:'NET rádió',sd:'SD kártya',dlna:'DLNA',bluetooth:'Bluetooth'}[s.source]);$('artist').textContent=s.artist||'';$('title').textContent=s.title||tr('Nincs dalinformáció');$('play').textContent=s.playing?'⏸':'▶';$('play-status').textContent=tr(s.standby?'Készenlét':s.playing?'Lejátszás':s.paused?'Szünet':'Áll');let powerLabel=tr(s.powerButtonAction==='shutdown'?'Leállítás':'Készenlét');$('power').title=powerLabel;$('power').setAttribute('aria-label',powerLabel);$('buffer-track').hidden=s.source==='bluetooth';$('buffer-text').hidden=s.source==='bluetooth';$('buffer').style.width=`${s.buffer||0}%`;$('buffer-text').textContent=`${s.buffer||0}%`;$('audio').textContent=audioText(s);$('volume').value=s.volume;$('volume-value').textContent=`${s.volume}%`;$('mute').textContent=s.muted?'🔇':'🔊';$('favorite').textContent=s.favorite?'★':'☆';$('favorite').classList.toggle('active',s.favorite);$('shuffle').classList.toggle('active',s.shuffle);$('repeat').classList.toggle('active',s.repeat>0);$('repeat').textContent=s.repeat===2?'↻¹':'↻';$('seek').max=Math.max(1,s.durationMs||1);$('seek').value=Math.min(s.positionMs||0,s.durationMs||0);$('seek').disabled=!s.durationMs;$('elapsed').textContent=fmt(s.positionMs);$('duration').textContent=fmt(s.durationMs);if(s.source==='web'&&!s.station_manager)loadLogos();updateLogo(s.stationName);let key=playerListKey(s);if(key!==listKey){listKey=key;loadList()}else if(stationChanged)syncListActive(s.station,true)}
@@ -89,11 +89,20 @@ function showLogo(visible){
   document.querySelector('.player').classList.toggle('with-logo',visible);
 }
 $('logo').onload=()=>showLogo(true);
-$('logo').onerror=()=>showLogo(false);
+let failedCover=0;
+$('logo').onerror=()=>{
+  const revision=state.coverRevision;
+  if(revision && $('logo').getAttribute('src')===`/api/player?cover=${revision}`){
+    failedCover=revision;
+    updateLogo(state.stationName);
+  }else showLogo(false);
+};
 function updateLogo(name){
   const station=state.logoStation||name;
   const file=logoMap.get(station)||logoMap.get('\t'+logoKey(station));
-  const url=state.source==='web'&&file?`/api/station-logo?name=${encodeURIComponent(file)}&v=${loadedLogoRevision}`:null;
+  const stationUrl=state.source==='web'&&file?`/api/station-logo?name=${encodeURIComponent(file)}&v=${loadedLogoRevision}`:null;
+  const revision=state.coverRevision;
+  const url=revision && revision!==failedCover ? `/api/player?cover=${revision}` : stationUrl;
   const img=$('logo');
   if(img.getAttribute('src')===url)return;
   showLogo(false);

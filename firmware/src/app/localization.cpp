@@ -98,6 +98,7 @@ bool normalizeLanguageCode(const char* input, char* output, size_t output_size) 
         }
     }
     output[length] = '\0';
+    if (std::strcmp(output, "cs") == 0) output[1] = 'z';
     return true;
 }
 

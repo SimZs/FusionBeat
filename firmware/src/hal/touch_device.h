@@ -2,7 +2,10 @@
 
 #include "hal/hardware_config.h"
 
-#if defined(FUSIONBEAT_TOUCH_FT6X36)
+#if defined(FUSIONBEAT_TOUCH_AXS15231B)
+#include "hal/axs15231b_touch.h"
+namespace hal { using TouchDevice = Axs15231bTouch; }
+#elif defined(FUSIONBEAT_TOUCH_FT6X36)
 #include "hal/ft6x36_touch.h"
 namespace hal { using TouchDevice = Ft6x36Touch; }
 #elif defined(FUSIONBEAT_TOUCH_XPT2046)

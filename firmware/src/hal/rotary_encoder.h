@@ -8,7 +8,6 @@
 #include "freertos/task.h"
 #if defined(FUSIONBEAT_GPIO_EXPANDER_MCP23017)
 #include "driver/i2c_master.h"
-#include "freertos/task.h"
 #endif
 
 namespace hal {
@@ -16,6 +15,8 @@ namespace hal {
 struct RotaryEncoderSample {
     int16_t delta = 0;
     bool pressed = false;
+    int64_t edge_us = 0;
+    bool more_edges = false;
 };
 
 class RotaryEncoder {
@@ -49,8 +50,11 @@ private:
     std::array<Channel, 2> channels_{};
     std::array<Debounce, panelButtons.size()> buttons_{};
     std::array<bool, panelButtons.size()> button_ready_{};
-#if FUSIONBEAT_HAS_EXTRA_CONTROLS
     void sampleButtons();
+    struct ButtonEdge { bool pressed; int64_t time_us; };
+    QueueHandle_t primary_events_ = nullptr;
+    bool primary_reported_pressed_ = false;
+#if FUSIONBEAT_HAS_EXTRA_CONTROLS
     QueueHandle_t clicks_ = nullptr;
 #endif
 #if defined(FUSIONBEAT_GPIO_EXPANDER_MCP23017)

@@ -18,6 +18,7 @@
 #include "net/mqtt_settings.h"
 #include "net/mqtt_service.h"
 
+namespace media { class AlbumArtworkService; }
 namespace audio { class BluetoothPlayer; }
 
 namespace net {
@@ -25,7 +26,7 @@ namespace net {
 class PlaylistWeb final {
 public:
     PlaylistWeb(const StationCatalog& catalog, const media::PlaylistNameIndex& playlist_names,
-                SavedWifi& wifi, DeviceSettings& settings,
+                media::AlbumArtworkService& artwork, SavedWifi& wifi, DeviceSettings& settings,
                 const app::LocalizationRegistry& languages,
                 app::NamedayRegistry& namedays, input::RemoteControl& remote,
                 app::FavoritesStore& favorites,
@@ -34,7 +35,7 @@ public:
                 MqttSettings& mqtt_settings, MqttService* mqtt_service,
                 const media::PlaylistNameIndex* sd_playlist_names,
                 audio::BluetoothPlayer* bluetooth)
-        : catalog_(catalog), playlist_names_(playlist_names), wifi_(wifi), settings_(settings), languages_(languages),
+        : artwork_(artwork), catalog_(catalog), playlist_names_(playlist_names), wifi_(wifi), settings_(settings), languages_(languages),
           namedays_(namedays), remote_(remote), favorites_(favorites), loudness_profiles_(loudness_profiles),
           alarms_(alarms), dlna_(dlna), mqtt_settings_(mqtt_settings),
           mqtt_service_(mqtt_service), sd_playlist_names_(sd_playlist_names),
@@ -70,6 +71,7 @@ public:
     }
 
 private:
+    media::AlbumArtworkService& artwork_;
     struct PlayerSnapshot {
         uint32_t generation = 0;
         app::Playback playback = app::Playback::Stopped;

@@ -1,3 +1,12 @@
+set(skin_dir "${CMAKE_CURRENT_LIST_DIR}/ui/classic")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/ui/installed_skin/skin.json")
+    set(skin_dir "${CMAKE_CURRENT_LIST_DIR}/ui/installed_skin")
+endif()
+set(skin_includes "${skin_dir}")
+if(IS_DIRECTORY "${skin_dir}/src")
+    list(APPEND skin_includes "${skin_dir}/src")
+endif()
+file(GLOB_RECURSE skin_sources "${skin_dir}/src/*.c" "${skin_dir}/src/*.cpp")
 idf_component_register(
     SRCS
         "main.cpp"
@@ -42,6 +51,8 @@ idf_component_register(
         "net/playlist_web.cpp"
         "hal/display_profile.cpp"
         "hal/spi_tft_display.cpp"
+        "hal/axs15231b_display.cpp"
+        "hal/axs15231b_touch.cpp"
         "hal/nv3041a_display.cpp"
         "hal/ft6x36_touch.cpp"
         "hal/gt911_touch.cpp"
@@ -66,11 +77,12 @@ idf_component_register(
         "ui/font_latin_12.c"
         "ui/font_latin_14.c"
         "ui/font_latin_16.c"
+        ${skin_sources}
         "ui/font_clock_96.c"
         "ui/fusionbeat_stars_18.c"
         "ui/fusionbeat_battery_source_18.c"
         "ui/fusionbeat_settings_32.c"
-    INCLUDE_DIRS "."
+    INCLUDE_DIRS "." ${skin_includes}
     PRIV_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/managed_components/lvgl__lvgl/src/libs/tjpgd"
     REQUIRES esp_lcd esp_driver_spi esp_driver_sdspi sdmmc fatfs esp_driver_i2c esp_driver_i2s esp_driver_uart esp_driver_gpio esp_driver_rmt esp_driver_tsens esp_adc esp_timer esp_system esp_app_format freertos esp_wifi esp_netif esp_event esp_http_client esp_http_server heap json mbedtls mqtt nvs_flash
 )

@@ -19,6 +19,8 @@
 #include "hal/hardware_config.h"
 #include "hal/shared_spi_lock.h"
 
+#if FUSIONBEAT_HAS_SD
+
 namespace {
 constexpr char kTag[] = "fusionbeat_sd";
 constexpr size_t kMaximumTracks = UINT16_MAX;
@@ -450,3 +452,5 @@ bool SdCard::trackAt(size_t index, Track& track) const {
 }
 
 } // namespace media
+
+#endif  // FUSIONBEAT_HAS_SD

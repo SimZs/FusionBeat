@@ -74,7 +74,7 @@ inline void writeArgb8888(uint8_t* destination, uint8_t red, uint8_t green,
     }
 #elif defined(FUSIONBEAT_DISPLAY_ILI9341) || \
     defined(FUSIONBEAT_DISPLAY_ILI9488) || \
-    defined(FUSIONBEAT_DISPLAY_NV3041A)
+    defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B)
     (void)panel_inverted;
     destination[0] = blue;
     destination[1] = green;
@@ -124,7 +124,7 @@ inline bool embeddedAssetUsesOriginal(bool panel_inverted, int adjustment = 0) {
     return panel_inverted;
 #elif defined(FUSIONBEAT_DISPLAY_ILI9341) || \
     defined(FUSIONBEAT_DISPLAY_ILI9488) || \
-    defined(FUSIONBEAT_DISPLAY_NV3041A)
+    defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B)
     (void)panel_inverted;
     return false;
 #else
@@ -168,7 +168,7 @@ inline void convertEmbeddedRgb565A8(uint8_t* destination,
     }
 #elif defined(FUSIONBEAT_DISPLAY_ILI9341) || \
     defined(FUSIONBEAT_DISPLAY_ILI9488) || \
-    defined(FUSIONBEAT_DISPLAY_NV3041A)
+    defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B)
     for (size_t offset = 0; offset < plane; offset += 2U) {
         const uint16_t baked = static_cast<uint16_t>(source[offset]) |
             (static_cast<uint16_t>(source[offset + 1U]) << 8U);

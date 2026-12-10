@@ -1,16 +1,16 @@
 # FusionBeat name-day calendars
 
-The five JSON files in this directory are ready to upload from the FusionBeat
-WebUI. A successful upload atomically replaces the radio's single current
-calendar and takes effect without a restart.
+English · [Magyar](README.hu.md)
 
-Package requirements:
+The six JSON files in this folder are ready to upload. To make a calendar of your own, copy an existing file such as the [Hungarian calendar](fusionbeat_namedays_hu.json), rename the copy and edit it in a UTF-8 text editor.
 
-- `schema` must be `1`;
-- `code` is a stable short locale code;
-- `name` is the display name shown by FusionBeat;
-- `days` contains exactly 366 UTF-8 strings, including the February 29 slot;
-- the complete file may not exceed 32 KiB.
+| Field | What to enter |
+| --- | --- |
+| `schema` | Keep the number `1`. |
+| `code` | A short, stable locale code, such as `hu`. |
+| `name` | The calendar name to display on the radio. |
+| `days` | Exactly 366 strings in date order, from January 1 to December 31. |
 
-Run `node tools/namedays/convert_edge_namedays.mjs` from the project root to
-regenerate the examples from the imported FusionEdge header files.
+Keep February 29 as the **60th entry**, between February 28 and March 1, every year. If a day has several names, separate them with commas inside one string, for example `"Alpár,Fruzsina,Bazil"`. For a day with no names, use `""` to keep the following dates in place. Save the file as UTF-8 JSON, up to 32 KiB.
+
+In the radio’s WebUI, open **Settings**, find the name-day calendar under additional features, and select the calendar import button. Choose your JSON file and enable the name-day display if desired. A successful upload replaces the active calendar immediately. The radio stores one calendar at a time.

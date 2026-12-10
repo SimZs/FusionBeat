@@ -41,6 +41,7 @@ public:
     // learned at runtime.
     bool syncWebPlaylist(uint64_t revision, const LoudnessProfile* profiles,
                          size_t count);
+    void flushPending();
     size_t count() const;
     bool ready() const { return handle_ != 0 && entries_ != nullptr; }
 
@@ -53,6 +54,7 @@ private:
     mutable StaticSemaphore_t mutex_storage_{};
     mutable SemaphoreHandle_t mutex_ = nullptr;
     LoudnessProfile* entries_ = nullptr; // Fixed-capacity PSRAM allocation.
+    bool pending_ = false;
     size_t count_ = 0;
     uint64_t web_csv_revision_ = 0;
 };

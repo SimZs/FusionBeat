@@ -26,6 +26,7 @@ struct IrFrame {
     uint64_t code = 0;
     bool repeat = false;
     uint16_t symbol_count = 0;
+    uint64_t legacy_hash = 0;
 };
 
 const char* irProtocolName(IrProtocol protocol);

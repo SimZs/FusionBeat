@@ -459,7 +459,7 @@ extern "C" void app_main() {
     // Web UI and IR service do not start any decoder or audio producer.
     static input::RemoteControl remote;
     if (!remote.begin()) ESP_LOGE(kTag, "IR remote service task could not start");
-    static net::PlaylistWeb playlist_web(catalog, web_playlist_names, wifi,
+    static net::PlaylistWeb playlist_web(catalog, web_playlist_names, album_artwork, wifi,
                                          settings, languages, namedays, remote,
                                          favorites, loudness_profiles,
                                          alarm_store, dlna, mqtt_settings, &mqtt,

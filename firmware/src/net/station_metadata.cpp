@@ -18,21 +18,6 @@ constexpr char kSiteReferer[] = "https://myonlineradio.hu/";
 constexpr size_t kMaximumResponse = 24 * 1024;
 constexpr int64_t kDeadlineUs = 7 * 1000000LL;
 
-bool containsIgnoreCase(const char* text, const char* needle) {
-    if (!text || !needle || !*needle) return false;
-    for (const char* candidate = text; *candidate; ++candidate) {
-        const char* a = candidate;
-        const char* b = needle;
-        while (*a && *b && std::tolower(static_cast<unsigned char>(*a)) ==
-                            std::tolower(static_cast<unsigned char>(*b))) {
-            ++a;
-            ++b;
-        }
-        if (!*b) return true;
-    }
-    return false;
-}
-
 const char* skipSpace(const char* cursor) {
     while (*cursor && std::isspace(static_cast<unsigned char>(*cursor))) ++cursor;
     return cursor;
@@ -157,20 +142,7 @@ bool parseTitle(const char* body, const char* id, char* title, size_t capacity) 
 namespace net {
 
 ExternalMetadataSource externalMetadataSource(const Station& station) {
-    // A configured ID always wins over the old station-name/URL guesses.
     if (station.myonlineradio_id[0]) return {station.myonlineradio_id, kSiteReferer};
-    if (containsIgnoreCase(station.url, "/5001/live.mp3") ||
-        containsIgnoreCase(station.url, "/5002/live.mp3") ||
-        containsIgnoreCase(station.name, "Retro Rádió"))
-        return {"94", "https://myonlineradio.hu/retro-radio"};
-    if (containsIgnoreCase(station.url, "/5201/live.mp3") ||
-        containsIgnoreCase(station.name, "Rádió 1") ||
-        containsIgnoreCase(station.name, "Radio 1"))
-        return {"1", "https://myonlineradio.hu/radio-1"};
-    if (containsIgnoreCase(station.url, "/4738/mr2") ||
-        containsIgnoreCase(station.name, "Petőfi") ||
-        containsIgnoreCase(station.name, "Petofi"))
-        return {"4", "https://myonlineradio.hu/mr2-petofi-radio"};
     return {};
 }
 

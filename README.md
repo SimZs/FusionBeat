@@ -2,32 +2,84 @@
 
 English · [Magyar](README.hu.md)
 
-![FusionBeat logo](docs/images/fusionbeat.png)
+<p align="center"><img src="docs/images/beat_logo_originsize.png" alt="FusionBeat logo" width="400"></p>
 
-FusionBeat turns an ESP32-S3 into a touchscreen internet radio. Play a web station, browse a DLNA music library or listen from a microSD card. With an FSC-BT1058 module you can play music from a phone or send radio audio to Bluetooth headphones. Without Wi-Fi, reduced mode keeps the available SD and Bluetooth inputs accessible.
+FusionBeat is an ESP32-S3 internet radio with optional touchscreen controls. Listen to internet stations, browse your DLNA music library or play tracks from a microSD card. With an FSC-BT1058 module, you can stream music from your phone to the radio or listen to the radio through Bluetooth headphones. Without Wi-Fi, start in reduced mode to use the available SD and Bluetooth inputs.
 
-**[Install FusionBeat on Windows](docs/INSTALL.md)**
+**Minimum hardware:** ESP32-S3 N16R8 with 16 MB of flash and 8 MB of PSRAM.
+
+**[Install FusionBeat on Windows](docs/INSTALL.md)** · **[Use Station Manager](tools/stationmanager_readme.md)**
+
+## Features
+
+- Native ESP-IDF firmware with a user interface built using LVGL 9.6.0.
+- An application-independent data model lets you redesign the interface with a visual LVGL editor. LVGL Pro is the recommended editor.
+- Playback of stereo FLAC streams at up to 2 Mbit/s, 48 kHz and 24 bits.
+- Light and dark themes. Once you set your location for the weather forecast, the radio can switch themes by time of day. You can also set different display brightness levels for day and night.
+- **Auto Gain** measures loudness and reduces volume differences between stations and tracks.
+- **Auto EQ** applies the equalizer preset for the genre assigned to each station in your playlist.
+- Spoken time announcements at configurable intervals and automatic daylight saving time changes.
+- Four programmable alarms with selectable audio sources and snooze. The radio can wake from deep sleep for a scheduled alarm.
+- Five-day weather forecasts without an API key.
+- Automatic station logo display. Use Station Manager to download the logos and send them to the radio.
+- Album artwork lookup and display using the artist and track title from the stream metadata, without an API key.
+- Automatic DLNA server discovery and playback directly from the radio.
+- Bluetooth with LDAC and aptX support through the FSC-BT1058 module.
+- Support for two rotary encoders and eight push buttons on an MCP23017 I/O expander. The expander is particularly useful when a Bluetooth module is also installed.
+- RGB LED strip control with selectable effects.
+- MQTT and Home Assistant integration with automatic device discovery and access to the radio from the Home Assistant sidebar.
+- Over-the-air firmware updates and network uploads for playlists and station logos.
+- The radio interface and WebUI have translations in 11 languages. Download the language template from the WebUI to extend it.
+- Six [name-day calendars](namedays/README.md), which you can replace through the WebUI.
 
 ## Hardware
 
-Choose the display **and** touch controller that match your board, then enter the GPIO numbers for your wiring in the installer.
+### Tested displays
 
-| Landscape resolution | Display | Touch |
-| --- | --- | --- |
-| 320 × 240 | ILI9341 or ST7789 | XPT2046 |
-| 480 × 320 | ST7796 or ILI9488 | FT6x36 or XPT2046 |
-| 480 × 272 | NV3041A on the modified Guition JC4827W543 | GT911 |
+| Display | Diagonal | Resolution | Interface |
+| --- | --- | --- | --- |
+| [ILI9341](https://aliexpress.com/item/1005004502250619.html) | 2.8″ | 320 × 240 | SPI |
+| [ST7789](https://aliexpress.com/item/32960241206.html) | 2.8″ | 320 × 240 | SPI |
+| [ILI9488](https://aliexpress.com/item/1005001999296476.html) | 3.5″ | 480 × 320 | SPI |
+| [ILI9488 with capacitive touch](https://www.aliexpress.com/item/1005006688870484.html) | 3.5″ | 480 × 320 | SPI |
+| [ST7796](https://www.aliexpress.com/item/1005008871784622.html) | 4.0″ | 480 × 320 | SPI |
+| [ST7796 with capacitive touch](https://www.aliexpress.com/item/1005005995931721.html) | 3.5″ | 480 × 320 | SPI |
+| [Guition JC4827W543C](https://www.aliexpress.com/item/1005006729377800.html) | 4.3″ | 480 × 272 | QSPI |
+| [Guition JC3248W535C](https://www.aliexpress.com/item/1005007566332450.html) | 3.5″ | 480 × 320 | QSPI |
 
-The Guition profile targets the modified board with 16 MB flash and 8 MB PSRAM. Optional controls include rotary encoders, pushbuttons, an IR receiver and a WS2812 strip. See the [wiring notes](docs/INSTALL.md#hardware-notes) before sharing the SPI bus with a touch controller or SD card.
+**The factory N4R8 module on the 4.3″ Guition JC4827W543C must be replaced.** See the [JC4827W543C modification guide](docs/Boards/JC4827W543C.md).
+
+### Recommended boards and wiring guides
+
+- [yoRadio board for the 44-pin ESP32-S3](docs/Boards/yoRadio-ESP32_S3.md)
+- [FusionEdge board for the 44-pin ESP32-S3](docs/Boards/FusionEdge-ESP32_S3.md)
+- [FusionBeat board for the 44-pin ESP32-S3](docs/Boards/FusionBeat-ESP32_S3.md)
+- [Guition JC4827W543C modifications and wiring](docs/Boards/JC4827W543C.md)
+- [Guition JC3248W535C modifications and wiring](docs/Boards/JC3248W535C.md)
+
+### Remote controls and accessories
+
+- [Universal remote for Android TV boxes](https://www.aliexpress.com/item/1005009338497477.html)
+- [Universal TV remote](https://www.hestore.hu/prod_10048823.html)
+- [Parts list with encoders, IR receivers and other accessories](docs/accessories/accessories-list.md)
 
 ## Software
 
-The radio displays station logos, track information and album art when available. Manage stations from the radio’s WebUI or use the Windows Station Manager to edit playlists and upload logos.
+Edit stations directly in the radio’s WebUI. Station Manager for Windows lets you upload playlists and station logos. Its built-in Radio Browser search lets you browse stations around the world by category.
 
 | Folder | Contents |
 | --- | --- |
 | [firmware](firmware/) | ESP-IDF firmware and PlatformIO build environments |
-| [tools](tools/) | Windows installer, Station Manager and MyOnlineRadio ID lookup |
-| [examples](examples/) | Example hardware configuration |
-| [language_packs](language_packs/) and [namedays](namedays/) | Optional interface languages and name-day calendars |
+| [tools](tools/) | Windows installer, Station Manager and MyOnlineRadio ID Lookup |
+| [examples](examples/) | Sample hardware configuration |
+| [language_packs](language_packs/) and [namedays](namedays/README.md) | Optional languages and name-day calendars |
 | [HA](HA/README.md) | Home Assistant integration |
+
+## Acknowledgements
+
+Thank you to everyone who contributed their time and expertise to FusionBeat. I am especially grateful to the people who stayed with the project through design, development and testing.
+
+- **János Nagy** contributed to the firmware, helped fix Bluetooth issues and made album artwork downloads more reliable. He designed and built the **FusionBeat BIG** skin.
+- **Tamás Nagy** tested the radio throughout development.
+- **Zoltán Unferdorben** tested the radio and designed and refined both the recommended PCB for the Fusion radios and the Bluetooth adapter board.
+- **Scott Barber** came up with the idea for **Station Manager** and developed the application.

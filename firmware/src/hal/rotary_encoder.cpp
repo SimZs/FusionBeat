@@ -1,6 +1,7 @@
 #include "hal/rotary_encoder.h"
 
 #include "esp_check.h"
+#include "hal/gpio_ll.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include <algorithm>
@@ -16,8 +17,8 @@ DRAM_ATTR const int8_t transitions[16] = {
     0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0
 };
 uint8_t IRAM_ATTR readAb(const hal::EncoderPins& pins) {
-    return gpio_get_level(static_cast<gpio_num_t>(pins.a.number)) |
-          (gpio_get_level(static_cast<gpio_num_t>(pins.b.number)) << 1);
+    return gpio_ll_get_level(GPIO_LL_GET_HW(0), pins.a.number) |
+          (gpio_ll_get_level(GPIO_LL_GET_HW(0), pins.b.number) << 1);
 }
 esp_err_t pullUp(uint64_t pins) {
     gpio_config_t config{};
@@ -129,16 +130,31 @@ esp_err_t RotaryEncoder::begin() {
 #endif
     for (size_t i = 0; i < panelButtons.size(); ++i)
         if (button_ready_[i]) buttons_[i].raw = buttons_[i].stable = pressed(panelButtons[i]);
+
+    if (channels_[0].ready && channels_[0].pins.button.used()) {
+        primary_events_ = xQueueCreate(16, sizeof(ButtonEdge));
+        if (!primary_events_) return ESP_ERR_NO_MEM;
+    }
+    primary_reported_pressed_ = channels_[0].button.stable;
+
 #if FUSIONBEAT_HAS_EXTRA_CONTROLS
     clicks_ = xQueueCreate(24, sizeof(Click));
-    if (!clicks_) return ESP_ERR_NO_MEM;
-    if (xTaskCreate([](void* arg) { static_cast<RotaryEncoder*>(arg)->sampleButtons(); },
-                    "panel_buttons", 2048, this, 5, nullptr) != pdPASS) {
-        vQueueDelete(clicks_);
-        clicks_ = nullptr;
+    if (!clicks_) {
+        if (primary_events_) { vQueueDelete(primary_events_); primary_events_ = nullptr; }
         return ESP_ERR_NO_MEM;
     }
+#else
+    if (!primary_events_) return result;
 #endif
+    if (xTaskCreate([](void* arg) { static_cast<RotaryEncoder*>(arg)->sampleButtons(); },
+                    "panel_buttons", 2048, this, 5, nullptr) != pdPASS) {
+        if (primary_events_) { vQueueDelete(primary_events_); primary_events_ = nullptr; }
+#if FUSIONBEAT_HAS_EXTRA_CONTROLS
+        vQueueDelete(clicks_);
+        clicks_ = nullptr;
+#endif
+        return ESP_ERR_NO_MEM;
+    }
     return result;
 }
 
@@ -152,17 +168,24 @@ bool RotaryEncoder::pressed(ContactPin pin) const {
 RotaryEncoderSample RotaryEncoder::poll(size_t index) {
     auto& channel = channels_[index];
     if (!channel.ready) return {};
-    if (index == 0) channel.button.update(pressed(channel.pins.button));
+    ButtonEdge state{};
+    if (index == 0 && primary_events_) {
+        if (xQueueReceive(primary_events_, &state, 0) == pdTRUE) {
+            primary_reported_pressed_ = state.pressed;
+        }
+    }
     portENTER_CRITICAL(&channel.lock);
     const int16_t delta = channel.pending;
     channel.pending = 0;
     portEXIT_CRITICAL(&channel.lock);
-    return {delta, index == 0 && channel.button.stable};
+    return {delta, index == 0 && primary_reported_pressed_, state.time_us,
+            index == 0 && primary_events_ && uxQueueMessagesWaiting(primary_events_) != 0};
 }
 
-#if FUSIONBEAT_HAS_EXTRA_CONTROLS
 void RotaryEncoder::sampleButtons() {
+    bool queued_pressed = channels_[0].button.stable;
     TickType_t tick = xTaskGetTickCount();
+#if FUSIONBEAT_HAS_EXTRA_CONTROLS
     auto sample = [this](Debounce& state, ContactPin pin, PanelButton button) {
         const bool before = state.stable;
         state.update(pressed(pin));
@@ -172,13 +195,23 @@ void RotaryEncoder::sampleButtons() {
                 ESP_LOGW(kTag, "panel click queue full");
         }
     };
+#endif
     for (;;) {
+        auto& primary = channels_[0];
+        if (primary.ready && primary.pins.button.used() && primary_events_) {
+            primary.button.update(pressed(primary.pins.button));
+            if (primary.button.stable != queued_pressed) {
+                const ButtonEdge state{primary.button.stable, esp_timer_get_time()};
+                if (xQueueSend(primary_events_, &state, 0) == pdTRUE) queued_pressed = state.pressed;
+            }
+        }
+#if FUSIONBEAT_HAS_EXTRA_CONTROLS
         for (size_t i = 0; i < panelButtons.size(); ++i)
             if (button_ready_[i]) sample(buttons_[i], panelButtons[i], static_cast<PanelButton>(i));
         auto& secondary = channels_[1];
         if (secondary.ready) sample(secondary.button, secondary.pins.button, PanelButton::SecondEncoder);
+#endif
         vTaskDelayUntil(&tick, std::max<TickType_t>(1, pdMS_TO_TICKS(5)));
     }
 }
-#endif
 } // namespace hal

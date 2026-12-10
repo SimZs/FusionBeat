@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <cstdint>
 
 namespace audio {
 
@@ -14,6 +15,8 @@ struct LocalMetadata {
 
     bool empty() const { return !title[0] && !artist[0] && !album[0]; }
 };
+
+bool parseVorbisComments(const uint8_t* data, size_t length, LocalMetadata& metadata);
 
 // Reads tags from an already-open seekable file and always rewinds it before
 // returning. Unknown or malformed tags are ignored; audio playback can still

@@ -2,32 +2,84 @@
 
 [English](README.md) · Magyar
 
-![FusionBeat logó](docs/images/fusionbeat.png)
+<p align="center"><img src="docs/images/beat_logo_originsize.png" alt="FusionBeat logó" width="400"></p>
 
-A FusionBeat érintőkijelzős internetrádió ESP32-S3 alapokon. Hallgathatsz webes rádióadókat, böngészhetsz egy DLNA-zenetárban, vagy lejátszhatsz zenét microSD-kártyáról. Az FSC-BT1058 modullal a telefonod zenéjét is lejátszhatod a rádión, illetve a rádió hangját Bluetooth-fejhallgatóra küldheted. Wi-Fi nélkül a csökkentett módban használhatod a rendelkezésre álló SD- és Bluetooth-bemenetet.
+A FusionBeat ESP32-S3-ra épülő, érintőkijelzővel is használható internetrádió. Hallgathatsz rádióadókat az interneten, böngészhetsz a DLNA-zenetáradban, és lejátszhatsz zenét microSD-kártyáról. Az FSC-BT1058 modullal a telefonod zenéjét is lejátszhatod a rádión, a rádió hangját pedig Bluetooth-fejhallgatóra küldheted. Wi-Fi nélkül csökkentett módban használhatod az elérhető SD- és Bluetooth-bemenetet.
 
-**[Telepítés Windows alatt](docs/INSTALL.hu.md)**
+**Minimális hardverkövetelmény:** ESP32-S3 N16R8, 16 MB flashmemóriával és 8 MB PSRAM-mal.
+
+**[Telepítés Windows alatt](docs/INSTALL.hu.md)** · **[A Station Manager használata](tools/stationmanager_readme.hu.md)**
+
+## Funkciók és újdonságok
+
+- Natív ESP-IDF firmware, LVGL 9.6.0-val kialakított kezelőfelülettel.
+- Alkalmazásfüggetlen adatmodell. A felület vizuális LVGL-szerkesztővel is átalakítható. Az ajánlott szerkesztő az LVGL Pro.
+- Akár 2 Mbit/s bitrátájú, 48 kHz-es, 24 bites sztereó FLAC-adások lejátszása.
+- Világos és sötét téma. Az időjárási hely beállítása után a rádió napszak szerint is válthat közöttük. A képernyő fényereje szintén napszakhoz igazítható.
+- Automatikus hangerő-kiegyenlítés (Auto Gain). A rádió a mért hangosság alapján mérsékli az adók és a zeneszámok közötti hangerőkülönbséget.
+- Automatikus hangszínszabályozás (Auto EQ). Állomásváltáskor a rádió a lejátszási listában megadott zenei stílushoz tartozó hangszínbeállítást alkalmazza.
+- A pontos idő bemondása beállítható időközönként, automatikus átállás a téli és a nyári időszámítás között.
+- Ébresztőóra négy beállítható időponttal, választható hangforrással és szundifunkcióval. A rádió a beállított ébresztéshez mélyalvásból is felébred.
+- Ötnapos időjárás-előrejelzés API-kulcs nélkül.
+- Állomáslogók automatikus megjelenítése. A logókat előzetesen a Station Managerrel töltheted le és küldheted a rádióra.
+- Albumborító keresése és megjelenítése API-kulcs nélkül, az adás metaadataiban szereplő előadó és dalcím alapján.
+- DLNA-szerverek automatikus felderítése és a lejátszás indítása közvetlenül a rádióról.
+- Bluetooth-kapcsolat LDAC- és aptX-támogatással, FSC-BT1058 modul használatával.
+- Az MCP23017 I/O-bővítőre két enkóder és nyolc nyomógomb is csatlakoztatható. A bővítő különösen hasznos, ha Bluetooth-modult is használsz.
+- RGB LED-szalag vezérlése választható effektekkel.
+- MQTT és Home Assistant-integráció automatikus eszközfelderítéssel, valamint a rádió elérése a Home Assistant oldalsávjából.
+- Vezeték nélküli firmware-frissítés (OTA), valamint rádiólogók és lejátszási listák feltöltése hálózaton keresztül.
+- A rádió kezelőfelülete és a WebUI 11 nyelvre van lefordítva. A webes felületről letölthető nyelvi mintafájl tovább bővíthető.
+- Hat választható [névnaptár](namedays/README.hu.md), amelyek a webes felületen is cserélhetők.
 
 ## Hardver
 
-A telepítőben válaszd ki a paneledhez tartozó **kijelző- és érintésvezérlőt**, majd add meg a bekötésed szerinti GPIO-kat.
+### Tesztelt kijelzők
 
-| Fekvő felbontás | Kijelző | Érintésvezérlő |
-| --- | --- | --- |
-| 320 × 240 | ILI9341 vagy ST7789 | XPT2046 |
-| 480 × 320 | ST7796 vagy ILI9488 | FT6x36 vagy XPT2046 |
-| 480 × 272 | NV3041A a módosított Guition JC4827W543 panelen | GT911 |
+| Kijelző | Képátló | Felbontás | Csatoló |
+| --- | --- | --- | --- |
+| [ILI9341](https://aliexpress.com/item/1005004502250619.html) | 2,8″ | 320 × 240 | SPI |
+| [ST7789](https://aliexpress.com/item/32960241206.html) | 2,8″ | 320 × 240 | SPI |
+| [ILI9488](https://aliexpress.com/item/1005001999296476.html) | 3,5″ | 480 × 320 | SPI |
+| [ILI9488 kapacitív érintőpanellel](https://www.aliexpress.com/item/1005006688870484.html) | 3,5″ | 480 × 320 | SPI |
+| [ST7796](https://www.aliexpress.com/item/1005008871784622.html) | 4,0″ | 480 × 320 | SPI |
+| [ST7796 kapacitív érintőpanellel](https://www.aliexpress.com/item/1005005995931721.html) | 3,5″ | 480 × 320 | SPI |
+| [Guition JC4827W543C](https://www.aliexpress.com/item/1005006729377800.html) | 4,3″ | 480 × 272 | QSPI |
+| [Guition JC3248W535C](https://www.aliexpress.com/item/1005007566332450.html) | 3,5″ | 480 × 320 | QSPI |
 
-A Guition-profil a 16 MB flashsel és 8 MB PSRAM-mal szerelt, módosított panelhez készült. A rádiót enkóderekkel, nyomógombokkal, infravevővel és WS2812 LED-szalaggal bővítheted. A kijelző, az érintő és az SD-kártya közös SPI-buszához a [bekötési útmutatóban](docs/INSTALL.hu.md) találsz segítséget.
+**A 4,3″-os Guition JC4827W543C gyári N4R8 modulját cserélni kell.** A lépéseket a [JC4827W543C átalakítási útmutatójában](docs/Boards/JC4827W543C.hu.md) találod.
+
+### Ajánlott nyomtatott áramkörök és bekötési útmutatók
+
+- [yoRadio-panel 44 lábú ESP32-S3-hoz](docs/Boards/yoRadio-ESP32_S3.hu.md)
+- [FusionEdge-panel 44 lábú ESP32-S3-hoz](docs/Boards/FusionEdge-ESP32_S3.hu.md)
+- [FusionBeat-panel 44 lábú ESP32-S3-hoz](docs/Boards/FusionBeat-ESP32_S3.hu.md)
+- [Guition JC4827W543C – átalakítás és bekötés](docs/Boards/JC4827W543C.hu.md)
+- [Guition JC3248W535C – átalakítás és bekötés](docs/Boards/JC3248W535C.hu.md)
+
+### Távirányítók és kiegészítők
+
+- [Univerzális távirányító Android TV-boxhoz](https://www.aliexpress.com/item/1005009338497477.html)
+- [Univerzális tévétávirányító](https://www.hestore.hu/prod_10048823.html)
+- [Bevásárlólista – enkóder, infravevő és további kiegészítők](docs/accessories/accessories-list.hu.md)
 
 ## Szoftver
 
-A rádió megjeleníti az elérhető állomáslogót, számadatokat és albumborítót. Az állomásokat a rádió WebUI-ján szerkesztheted. A windowsos Station Managerrel lejátszási listákat és állomáslogókat is feltölthetsz.
+Az állomásokat közvetlenül a rádió webes felületén szerkesztheted. A Windows alatt futó Station Managerrel lejátszási listákat és állomáslogókat tölthetsz fel. A beépített Radio Browser keresővel kategóriák szerint böngészhetsz a világ rádióadói között.
 
 | Mappa | Tartalom |
 | --- | --- |
 | [firmware](firmware/) | ESP-IDF firmware és PlatformIO fordítási környezetek |
 | [tools](tools/) | Windows-telepítő, Station Manager és MyOnlineRadio ID-kereső |
 | [examples](examples/) | Hardverkonfigurációs minta |
-| [language_packs](language_packs/) és [namedays](namedays/) | Választható nyelvek és névnaptárak |
+| [language_packs](language_packs/) és [namedays](namedays/README.hu.md) | Választható nyelvek és névnaptárak |
 | [HA](HA/README.md) | Home Assistant-integráció |
+
+## Köszönetnyilvánítás
+
+Köszönöm mindenkinek, aki idejét és tudását adta a FusionBeat fejlesztéséhez. Külön köszönöm azoknak, akik a tervezéstől a tesztelésig kitartóan dolgoztak a projekten.
+
+- **Nagy János** részt vett a firmware fejlesztésében, a Bluetooth-hibák javításában és az albumborítók letöltésének megbízhatóbbá tételében. Ő álmodta meg és készítette el a **FusionBeat BIG** skint.
+- **Nagy Tamás** kitartóan tesztelte a rádiót a fejlesztés során.
+- **Unferdorben Zoltán** a tesztelés mellett megtervezte és továbbfejlesztette a Fusion rádiókhoz ajánlott nyomtatott áramköri lapot, valamint a Bluetooth-adapter paneljét.
+- **Scott Barber** ötletéből született meg a **Station Manager**, és a programot is ő fejlesztette.

@@ -85,6 +85,17 @@ private:
         size_t ogg_payload_left = 0;
         uint32_t vorbis_serial = 0;
         bool track_vorbis_pages = false;
+        bool track_flac_pages = false;
+        bool flac_headers = false;
+        bool flac_tag_page = false;
+        bool flac_tag_published = false;
+        uint32_t flac_serial = 0;
+        size_t lace_index = 0;
+        size_t lace_offset = 0;
+        size_t packet_bytes = 0;
+        uint8_t packet_type = 0;
+        uint8_t* comment_packet = nullptr;
+        size_t comment_capacity = 0;
         bool vorbis_serial_known = false;
         char content_type[64] = {};
         char station_name[96] = {};
@@ -105,6 +116,9 @@ private:
         bool leading_id3_checked = false;
         size_t leading_id3_remaining = 0;
         bool format_ready = false;
+        bool estimate_flac_bitrate = false;
+        uint64_t bitrate_window_bytes = 0;
+        uint32_t bitrate_window_frames = 0;
         bool learned_gain_available = false;
         int16_t learned_gain_tenths_db = 0;
         uint64_t profile_identity = 0;
@@ -174,6 +188,7 @@ private:
                   const net::dlna::PlaybackTrack* dlna_track,
                   size_t index, uint32_t revision, bool& completed, app::RadioFailure& failure);
     bool consume(DownloadContext& context, uint8_t* data, int length);
+    void scanFlacTags(DownloadContext& context, const uint8_t* data, size_t length);
     bool decodePayload(DownloadContext& context, uint8_t* data, size_t length);
     bool consumeIcy(DownloadContext& context, uint8_t* data, int length);
     void publishMetadata(DownloadContext& context);
