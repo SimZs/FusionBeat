@@ -12,6 +12,16 @@
 6. For installation, connect the radio with a USB data cable and select its COM port. **Full erase** clears the radio, including its playlist and settings. Use it for a clean first installation. Turn it off when updating to keep your settings.
 7. Choose **Build + upload** to compile and flash the firmware. To install a package already built for the same hardware, choose **Build → Install existing build package…** and select the folder containing `build-manifest.json`. Press **F1** for installer help.
 
+## Storage management
+
+Starting with **FusionBeat Installer 0.4.1**, open **Tools → Storage management…** to see how much space firmware packages and build caches use and how much you can free up (**Reclaimable**).
+
+Folders marked **Keep** stay in place. Review the folders marked **Delete**, then click **Clean up**. The installer asks for confirmation before permanently deleting those folders.
+
+After each successful build, the installer keeps the three most recent firmware packages per profile and the build caches for the current and previously used firmware versions. It removes older packages and caches. If a build fails, the installer removes intermediate files for the affected build environment. Saved profiles, firmware source files, recovery backups and development tools stay in place.
+
+**To keep a package for later installation without rebuilding**, copy the entire package folder, including `build-manifest.json`, to a location outside `%USERPROFILE%\.fusionbeat\builds`.
+
 ## Guition JC4827W543C (NV3041A and GT911)
 
 The 480 × 272 profile is for the [modified Guition JC4827W543C](Boards/JC4827W543C.md) with 16 MB of flash and 8 MB of PSRAM. The display uses four QSPI data lines, touch uses I²C, and the microSD slot uses a separate SPI bus. Connect the IR receiver output to GPIO7, the WS2812 data input to GPIO15, and the power button between GPIO16 and GND. The LED strip starts switched off after a clean installation.

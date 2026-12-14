@@ -12,6 +12,16 @@
 6. Telepítéshez csatlakoztasd a rádiót USB-adatkábellel, és válaszd ki a COM-portját. A **Full erase** teljesen törli a rádiót, a lejátszási listával és a beállításokkal együtt. Első, tiszta telepítéshez használd. A beállításaid megtartásához frissítés előtt kapcsold ki!
 7. A **Build + upload** lefordítja és feltölti a firmware-t. Egy korábban elkészült, azonos hardverhez való csomagot a **Build → Install existing build package…** menüponttal telepíthetsz. Itt a `build-manifest.json` fájlt tartalmazó mappát válaszd. A részletes súgót az **F1** nyitja meg.
 
+## Tárhelykezelés
+
+A telepítő **0.4.1-es verziójától** a **Tools → Storage management…** menüpontban láthatod, mennyi helyet foglalnak a kész firmware-csomagok és a fordítási gyorsítótárak, illetve mennyi helyet szabadíthatsz fel (**Reclaimable**).
+
+A **Keep** jelölésű mappák megmaradnak. Nézd át a **Delete** jelölésű mappákat, majd kattints a **Clean up** gombra. A telepítő megerősítés után végleg törli ezeket a mappákat.
+
+Minden sikeres fordítás után a telepítő automatikusan megtartja profilonként a három legutóbbi firmware-csomagot, valamint az aktuális és az előzőleg használt firmware-verzió fordítási gyorsítótárát. A régebbi csomagokat és gyorsítótárakat törli. Sikertelen fordításkor eltávolítja az érintett fordítási környezet köztes fájljait. A mentett profilok, a firmware forrásfájljai, a helyreállítási mentések és a fejlesztőeszközök megmaradnak.
+
+**Ha egy csomagot később is szeretnél újrafordítás nélkül telepíteni**, másold át a teljes, `build-manifest.json` fájlt is tartalmazó csomagmappát a `%USERPROFILE%\.fusionbeat\builds` könyvtáron kívülre.
+
 ## Guition JC4827W543C (NV3041A és GT911)
 
 A 480×272-es profil a 16 MB flashmemóriával és 8 MB PSRAM-mal szerelt, [módosított Guition JC4827W543C panelhez](Boards/JC4827W543C.hu.md) készült. A kijelző négy QSPI-adatvonalat használ, az érintővezérlő I²C-n, a microSD külön SPI-buszon működik. Az infravevő kimenete a GPIO7-re, a WS2812 adatbemenete a GPIO15-re kerül. A bekapcsológombot a GPIO16 és a GND közé kösd. Tiszta telepítés után a LED-szalag kikapcsolva indul.
