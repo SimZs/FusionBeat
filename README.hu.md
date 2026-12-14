@@ -83,3 +83,13 @@ Köszönöm mindenkinek, aki idejét és tudását adta a FusionBeat fejlesztés
 - **Nagy Tamás** kitartóan tesztelte a rádiót a fejlesztés során.
 - **Unferdorben Zoltán** a tesztelés mellett megtervezte és továbbfejlesztette a Fusion rádiókhoz ajánlott nyomtatott áramköri lapot, valamint a Bluetooth-adapter paneljét.
 - **Scott Barber** ötletéből született meg a **Station Manager**, és a programot is ő fejlesztette.
+
+## Kereskedelmi felhasználás
+
+A FusionBeat szeretetből, a rádióépítő közösség számára készül. Örömmel látom, ha minél többen építenek saját készüléket, fejlesztik tovább a projektet, és megosztják egymással tapasztalataikat.
+
+**Amennyiben a FusionBeat felhasználásával kereskedelmi forgalomba szánt terméket szeretnél készíteni vagy értékesíteni, kérlek, előzetesen vedd fel velem a kapcsolatot.**
+
+Nyitott vagyok az együttműködésre, ugyanakkor szeretném biztosítani, hogy a FusionBeat nevéhez kapcsolódó kereskedelmi termékek műszaki színvonala és megjelenése méltó legyen a projektbe fektetett munkához.
+
+Köszönöm, hogy ezt tiszteletben tartod.

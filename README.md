@@ -83,3 +83,13 @@ Thank you to everyone who contributed their time and expertise to FusionBeat. I 
 - **Tamás Nagy** tested the radio throughout development.
 - **Zoltán Unferdorben** tested the radio and designed and refined both the recommended PCB for the Fusion radios and the Bluetooth adapter board.
 - **Scott Barber** came up with the idea for **Station Manager** and developed the application.
+
+## Commercial use
+
+FusionBeat is a labor of love for the radio-building community. I love seeing people build their own radios, improve the project and share what they learn along the way.
+
+**If you plan to use FusionBeat in a product you intend to manufacture or sell commercially, please contact me first.**
+
+I welcome collaboration and want to make sure that the engineering, build quality and appearance of products associated with the FusionBeat name reflect the care that goes into this project.
+
+Thank you for respecting this request.
