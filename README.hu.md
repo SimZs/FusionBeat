@@ -93,3 +93,5 @@ A FusionBeat szeretetből, a rádióépítő közösség számára készül. Ör
 Nyitott vagyok az együttműködésre, ugyanakkor szeretném biztosítani, hogy a FusionBeat nevéhez kapcsolódó kereskedelmi termékek műszaki színvonala és megjelenése méltó legyen a projektbe fektetett munkához.
 
 Köszönöm, hogy ezt tiszteletben tartod.
+
+[FusionBeat közösségi felhasználási licenc](LICENSE.hu.md)

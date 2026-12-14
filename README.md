@@ -93,3 +93,5 @@ FusionBeat is a labor of love for the radio-building community. I love seeing pe
 I welcome collaboration and want to make sure that the engineering, build quality and appearance of products associated with the FusionBeat name reflect the care that goes into this project.
 
 Thank you for respecting this request.
+
+[FusionBeat Community License](LICENSE.md)
