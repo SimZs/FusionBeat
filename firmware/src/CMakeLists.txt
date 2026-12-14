@@ -36,6 +36,7 @@ idf_component_register(
         "audio/radio_stream.cpp"
         "audio/sd_player.cpp"
         "net/saved_wifi.cpp"
+        "net/captive_dns.cpp"
         "net/device_settings.cpp"
         "net/mqtt_settings.cpp"
         "net/mqtt_service.cpp"

@@ -1782,10 +1782,15 @@ extern "C" void app_main() {
             }
             continue;
         }
-        if (command.kind == app::CommandKind::PowerButtonPressed) {
-            if (standby_active ||
+        const bool restart_requested = command.kind == app::CommandKind::Restart;
+        if (restart_requested && (firmware_update_active || language_install_active)) {
+            ESP_LOGW(kTag, "restart ignored during installation");
+            continue;
+        }
+        if (restart_requested || command.kind == app::CommandKind::PowerButtonPressed) {
+            if (!restart_requested && (standby_active ||
                 settings.snapshot().power_button_action ==
-                    app::PowerButtonAction::Standby) {
+                    app::PowerButtonAction::Standby)) {
                 // A power press always wakes an already sleeping soft-standby
                 // session. Otherwise it follows the persisted preference.
                 command.kind = app::CommandKind::ToggleStandby;
@@ -1793,7 +1798,7 @@ extern "C" void app_main() {
                 const bool was_playing =
                     state.playback == app::Playback::Playing;
                 const int64_t power_notice_started_us = esp_timer_get_time();
-                postPowerNotice(app::TextId::PoweringOff, state.generation);
+                if (!restart_requested) postPowerNotice(app::TextId::PoweringOff, state.generation);
                 clock_tts.setSuspended(true);
 
                 // Preserve the exact source intent before stopping workers.
@@ -1846,6 +1851,17 @@ extern "C" void app_main() {
                                              : state.playback;
                 tone_active = false;
                 led_strip.setPlaybackActive(false);
+
+                if (restart_requested) {
+                    if (volume_save_pending && !settings.setVolume(volume_percent))
+                        ESP_LOGW(kTag, "volume save failed before restart");
+                    if (equalizer_save_pending && !settings.setEqualizerSettings(equalizer_settings))
+                        ESP_LOGW(kTag, "EQ save failed before restart");
+                    ESP_LOGI(kTag, "About: restart requested");
+                    // Let the HTTP server finish sending the queued-command response.
+                    vTaskDelay(pdMS_TO_TICKS(300));
+                    esp_restart();
+                }
 
                 // Keep the translated modal visible for a predictable minimum
                 // even when all audio workers stop immediately.

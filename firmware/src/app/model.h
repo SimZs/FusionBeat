@@ -141,6 +141,7 @@ enum class CommandKind : uint8_t {
     DlnaQueueFailed,
     DlnaTrackEnded,
     DlnaPlaybackFailed,
+    Restart,
 };
 struct RadioFailure {
     TextId reason = TextId::RadioConnectFailed;

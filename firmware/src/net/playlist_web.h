@@ -110,6 +110,9 @@ private:
     static esp_err_t playlistPage(httpd_req_t* request);
     static esp_err_t settingsPage(httpd_req_t* request);
     static esp_err_t wifiPage(httpd_req_t* request);
+    // 404 handler: redirects captive-portal probes to the setup page while the
+    // provisioning AP is active; otherwise the stock ESP-IDF 404 response.
+    static esp_err_t notFound(httpd_req_t* request, httpd_err_code_t error);
     static esp_err_t faviconImage(httpd_req_t* request);
     static esp_err_t i18nScript(httpd_req_t* request);
     static esp_err_t readI18n(httpd_req_t* request);

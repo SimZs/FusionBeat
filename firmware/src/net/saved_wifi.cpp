@@ -51,15 +51,46 @@ bool validSsid(const char* ssid) {
     }
     return true;
 }
+
+const char* disconnectReasonName(uint8_t reason) {
+    switch (reason) {
+    case WIFI_REASON_AUTH_EXPIRE: return "auth expire";
+    case WIFI_REASON_ASSOC_LEAVE: return "assoc leave";
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT: return "4-way handshake timeout";
+    case WIFI_REASON_BEACON_TIMEOUT: return "beacon timeout";
+    case WIFI_REASON_NO_AP_FOUND: return "no AP found";
+    case WIFI_REASON_AUTH_FAIL: return "auth fail";
+    case WIFI_REASON_ASSOC_FAIL: return "assoc fail";
+    case WIFI_REASON_HANDSHAKE_TIMEOUT: return "handshake timeout";
+    case WIFI_REASON_CONNECTION_FAIL: return "connection fail";
+    default: return "other";
+    }
+}
 } // namespace
 
 namespace net {
 
-void SavedWifi::eventHandler(void* arg, esp_event_base_t base, int32_t id, void*) {
+void SavedWifi::eventHandler(void* arg, esp_event_base_t base, int32_t id, void* data) {
     auto* self = static_cast<SavedWifi*>(arg);
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         xEventGroupClearBits(self->events_, kConnected);
         xEventGroupSetBits(self->events_, kDisconnected);
+        // Diagnostics: keep the 802.11 reason so stream stalls can be told
+        // apart from real Wi-Fi drops in the UART log.
+        const auto* info = static_cast<const wifi_event_sta_disconnected_t*>(data);
+        const uint8_t reason = info ? info->reason : 0;
+        const uint32_t count =
+            self->disconnect_count_.fetch_add(1, std::memory_order_relaxed) + 1;
+        self->last_disconnect_reason_.store(reason, std::memory_order_relaxed);
+        ESP_LOGW(kTag, "Wi-Fi disconnected: reason=%u (%s) rssi=%d dBm count=%lu",
+                 static_cast<unsigned>(reason), disconnectReasonName(reason),
+                 info ? static_cast<int>(info->rssi) : 0,
+                 static_cast<unsigned long>(count));
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_BEACON_TIMEOUT) {
+        const uint32_t count =
+            self->beacon_timeout_count_.fetch_add(1, std::memory_order_relaxed) + 1;
+        ESP_LOGW(kTag, "Wi-Fi beacon timeout: count=%lu",
+                 static_cast<unsigned long>(count));
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         xEventGroupClearBits(self->events_, kDisconnected);
         xEventGroupSetBits(self->events_, kConnected);
@@ -148,11 +179,15 @@ esp_err_t SavedWifi::begin() {
     if (err != ESP_OK) return err;
     err = esp_event_loop_create_default();
     if (err != ESP_OK) return err;
-    if (!esp_netif_create_default_wifi_sta() || !esp_netif_create_default_wifi_ap()) return ESP_ERR_NO_MEM;
+    if (!esp_netif_create_default_wifi_sta()) return ESP_ERR_NO_MEM;
+    ap_netif_ = esp_netif_create_default_wifi_ap();
+    if (!ap_netif_) return ESP_ERR_NO_MEM;
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     err = esp_wifi_init(&cfg);
     if (err != ESP_OK) return err;
     err = esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, eventHandler, this);
+    if (err != ESP_OK) return err;
+    err = esp_event_handler_register(WIFI_EVENT, WIFI_EVENT_STA_BEACON_TIMEOUT, eventHandler, this);
     if (err != ESP_OK) return err;
     err = esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, eventHandler, this);
     if (err != ESP_OK) return err;
@@ -187,7 +222,14 @@ esp_err_t SavedWifi::begin() {
     else setMessage(app::TextId::WifiSelectNetwork, false);
     if (count_ == 0) ESP_LOGI(kTag, "setup open AP %s at http://192.168.4.1/",
                               snapshot_.ap_ssid);
+    if (count_ == 0) startCaptiveDns();
     return ESP_OK;
+}
+
+int8_t SavedWifi::stationRssi() const {
+    if (!connected()) return 0;
+    wifi_ap_record_t access_point{};
+    return esp_wifi_sta_get_ap_info(&access_point) == ESP_OK ? access_point.rssi : 0;
 }
 
 bool SavedWifi::connected() const {
@@ -281,6 +323,8 @@ void SavedWifi::completeBoot() {
     } else if (!connected()) {
         return;
     }
+    // The captive DNS never outlives the boot gate, whatever path ended it.
+    captive_dns_.stop();
     xSemaphoreTake(mutex_, portMAX_DELAY);
     if (!snapshot_.boot_complete) {
         snapshot_.boot_complete = true;
@@ -379,13 +423,24 @@ esp_err_t SavedWifi::startAp() {
         xSemaphoreGive(mutex_);
         ESP_LOGI(kTag, "setup open AP %s at http://192.168.4.1/",
                  snapshot_.ap_ssid);
+        startCaptiveDns();
     }
     return err;
+}
+
+void SavedWifi::startCaptiveDns() {
+    esp_netif_ip_info_t ip{};
+    if (!ap_netif_ || esp_netif_get_ip_info(ap_netif_, &ip) != ESP_OK || ip.ip.addr == 0) {
+        ESP_LOGW(kTag, "captive DNS skipped: AP address unavailable");
+        return;
+    }
+    captive_dns_.start(ip.ip.addr);
 }
 
 void SavedWifi::stopAp() {
     if (!snapshot().ap_active) return;
     if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK) return;
+    captive_dns_.stop();
     xSemaphoreTake(mutex_, portMAX_DELAY);
     snapshot_.ap_active = false;
     snapshot_.count = 0;
@@ -397,11 +452,11 @@ void SavedWifi::scanIfDue(bool force) {
     if (reducedMode() || !ready_.load(std::memory_order_acquire) || (!force && (!snapshot().ap_active || connected()))) return;
     if (snapshot().connecting) return;
     const int64_t now = esp_timer_get_time();
-    const int64_t previous_scan = last_scan_us_.load(std::memory_order_acquire);
-    if (!force && previous_scan != 0 && now - previous_scan < 15000000) return;
+    if (!force && now < next_scan_us_.load(std::memory_order_acquire)) return;
     bool expected = false;
     if (!scanning_.compare_exchange_strong(expected, true)) return;
-    last_scan_us_.store(now, std::memory_order_release);
+    // A failed driver scan must not consume the full refresh interval.
+    next_scan_us_.store(now + 1000000, std::memory_order_release);
     wifi_scan_config_t scan{};
     scan.show_hidden = true;
     const esp_err_t scan_start = esp_wifi_scan_start(&scan, true);
@@ -420,6 +475,13 @@ void SavedWifi::scanIfDue(bool force) {
         scanning_ = false;
         return;
     }
+    publishScan(count);
+    scanning_ = false;
+}
+
+// Both callers hold scanning_ until the shared record buffer is consumed.
+void SavedWifi::publishScan(uint16_t count) {
+    next_scan_us_.store(esp_timer_get_time() + 15000000, std::memory_order_release);
     ESP_LOGI(kTag, "nearby Wi-Fi scan returned %u access point(s)",
              static_cast<unsigned>(count));
     std::sort(wifi_scan_records, wifi_scan_records + count, [](const auto& a, const auto& b) {
@@ -437,6 +499,7 @@ void SavedWifi::scanIfDue(bool force) {
         }
         if (duplicate) continue;
         WifiNetwork& item = snapshot_.networks[snapshot_.count++];
+        item = {};
         std::memcpy(item.ssid, ssid, ssid_length);
         item.ssid[ssid_length] = '\0';
         item.rssi = wifi_scan_records[i].rssi;
@@ -450,10 +513,23 @@ void SavedWifi::scanIfDue(bool force) {
     }
     ++snapshot_.revision;
     xSemaphoreGive(mutex_);
-    scanning_ = false;
 }
 
-size_t SavedWifi::rankedCredentialOrder(size_t* order, size_t capacity) {
+void SavedWifi::AccessPoints::consider(const AccessPoint& ap) {
+    if (!ap.channel) return;
+    if (best.channel && std::memcmp(best.bssid, ap.bssid, 6) == 0) {
+        if (ap.rssi > best.rssi) best = ap;
+    } else if (!best.channel || ap.rssi > best.rssi) {
+        second = best;
+        best = ap;
+    } else if (!second.channel || ap.rssi > second.rssi) {
+        second = ap;
+    }
+}
+
+size_t SavedWifi::rankedCredentialOrder(size_t* order, size_t capacity, size_t& visible_count,
+                                        AccessPoints* targets) {
+    visible_count = capacity; // Preserve full retries if ranking fails.
     if (!order || capacity == 0) return 0;
     char ssids[8][33]{};
     size_t candidate_count = 0;
@@ -482,17 +558,23 @@ size_t SavedWifi::rankedCredentialOrder(size_t* order, size_t capacity) {
             for (uint16_t record = 0; record < record_count; ++record) {
                 const char* found = reinterpret_cast<const char*>(wifi_scan_records[record].ssid);
                 for (size_t saved = 0; saved < candidate_count; ++saved) {
-                    if (std::strcmp(ssids[saved], found) == 0 &&
-                        (!visible[saved] ||
-                         wifi_scan_records[record].rssi > strongest_rssi[saved])) {
-                        visible[saved] = true;
-                        strongest_rssi[saved] = wifi_scan_records[record].rssi;
-                    }
+                    if (std::strcmp(ssids[saved], found) != 0) continue;
+                    const auto& record_ap = wifi_scan_records[record];
+                    AccessPoint ap{};
+                    std::memcpy(ap.bssid, record_ap.bssid, sizeof(ap.bssid));
+                    ap.channel = record_ap.primary;
+                    ap.rssi = record_ap.rssi;
+                    targets[saved].consider(ap);
+                    visible[saved] = true;
+                    strongest_rssi[saved] = record_ap.rssi > strongest_rssi[saved]
+                        ? record_ap.rssi : strongest_rssi[saved];
                 }
             }
             // Offer local playback immediately when away from saved networks.
             // Hidden SSIDs can still connect while the AP list is displayed.
-            if (std::none_of(visible, visible + candidate_count, [](bool seen) { return seen; }))
+            visible_count = std::count(visible, visible + candidate_count, true);
+            publishScan(record_count);
+            if (visible_count == 0)
                 startAp();
             std::stable_sort(order, order + candidate_count,
                              [&](size_t left, size_t right) {
@@ -523,18 +605,72 @@ size_t SavedWifi::rankedCredentialOrder(size_t* order, size_t capacity) {
     return candidate_count;
 }
 
-bool SavedWifi::tryCredential(const Credential& credential, const std::atomic<bool>& wanted) {
+bool SavedWifi::tryCredential(const Credential& credential, const std::atomic<bool>& wanted,
+                              bool fallback, const AccessPoints* targets) {
+    const int64_t deadline = esp_timer_get_time() + 30000000;
+    bool weak = false;
+    if (targets && targets->best.channel) {
+        const AccessPoint* target = &targets->best;
+        bool retried = false;
+        while (target) {
+            if (tryAccessPoint(credential, wanted, false, target,
+                               std::min<int64_t>(deadline, esp_timer_get_time() + 7000000), weak))
+                return true;
+            xSemaphoreTake(mutex_, portMAX_DELAY);
+            const bool interrupted = pending_valid_;
+            xSemaphoreGive(mutex_);
+            if (interrupted || reducedMode() || !wanted.load(std::memory_order_acquire)) {
+                esp_wifi_disconnect();
+                return false;
+            }
+            // Authentication can fail immediately after reboot even on a strong AP.
+            // Give the best AP time to recover before accepting a distant mesh node.
+            if (!retried && (weak || target == &targets->best)) {
+                retried = true;
+                ESP_LOGI(kTag, "retrying strongest AP before fallback");
+                for (int tick = 0; tick < 20; ++tick) {
+                    if (reducedMode() || !wanted.load(std::memory_order_acquire)) return false;
+                    xSemaphoreTake(mutex_, portMAX_DELAY);
+                    const bool pending = pending_valid_;
+                    xSemaphoreGive(mutex_);
+                    if (pending) return false;
+                    vTaskDelay(pdMS_TO_TICKS(100));
+                }
+                target = &targets->best;
+            } else {
+                target = target == &targets->best && targets->second.channel
+                    ? &targets->second : nullptr;
+            }
+        }
+        ESP_LOGW(kTag, "directed attempts failed, falling back to SSID %s", credential.ssid);
+    }
+    return tryAccessPoint(credential, wanted, fallback, nullptr, deadline, weak);
+}
+
+bool SavedWifi::tryAccessPoint(const Credential& credential, const std::atomic<bool>& wanted,
+                               bool fallback, const AccessPoint* target, int64_t deadline, bool& weak) {
+    weak = false;
+    if (esp_timer_get_time() >= deadline) return false;
     esp_wifi_disconnect();
     vTaskDelay(pdMS_TO_TICKS(100));
     xEventGroupClearBits(events_, kConnected | kDisconnected);
     wifi_config_t wifi{};
     std::memcpy(wifi.sta.ssid, credential.ssid, std::strlen(credential.ssid));
     std::memcpy(wifi.sta.password, credential.password, std::strlen(credential.password));
-    wifi.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    if (target) {
+        wifi.sta.bssid_set = true;
+        std::memcpy(wifi.sta.bssid, target->bssid, sizeof(target->bssid));
+        wifi.sta.channel = target->channel;
+        wifi.sta.scan_method = WIFI_FAST_SCAN;
+        const auto* b = target->bssid;
+        ESP_LOGI(kTag, "target RSSI=%d dBm channel=%u BSSID=%02X:%02X:%02X:%02X:%02X:%02X",
+                 target->rssi, target->channel, b[0], b[1], b[2], b[3], b[4], b[5]);
+    } else {
+        wifi.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    }
     wifi.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     if (esp_wifi_set_config(WIFI_IF_STA, &wifi) != ESP_OK || esp_wifi_connect() != ESP_OK) return false;
     ESP_LOGI(kTag, "trying SSID %s", credential.ssid);
-    const int64_t deadline = esp_timer_get_time() + 30000000;
     int64_t next_reconnect_us = 0;
     bool reconnect_needed = false;
     while (esp_timer_get_time() < deadline) {
@@ -550,6 +686,16 @@ bool SavedWifi::tryCredential(const Credential& credential, const std::atomic<bo
             vTaskDelay(pdMS_TO_TICKS(1500));
             wifi_ap_record_t access_point{};
             if (connected() && esp_wifi_sta_get_ap_info(&access_point) == ESP_OK) {
+                // Allow normal RSSI variation. Reject a large drop only on a weak link.
+                if (target && (std::memcmp(target->bssid, access_point.bssid, 6) != 0 ||
+                               (access_point.rssi <= -75 && target->rssi - access_point.rssi >= 15))) {
+                    weak = true;
+                    ESP_LOGW(kTag, "AP verification failed: scan=%d actual=%d BSSID mismatch=%d",
+                             target->rssi, access_point.rssi,
+                             std::memcmp(target->bssid, access_point.bssid, 6) != 0);
+                    esp_wifi_disconnect();
+                    return false;
+                }
                 ESP_LOGI(kTag,
                          "connected to %s, RSSI=%d dBm channel=%u BSSID=%02X:%02X:%02X:%02X:%02X:%02X",
                          credential.ssid, access_point.rssi,
@@ -561,6 +707,8 @@ bool SavedWifi::tryCredential(const Credential& credential, const std::atomic<bo
         }
         if (bits & kDisconnected) {
             xEventGroupClearBits(events_, kDisconnected);
+            if (target) return false;
+            if (fallback) return false; // One directed attempt for an unseen SSID.
             reconnect_needed = true;
         }
         const int64_t now = esp_timer_get_time();
@@ -577,8 +725,9 @@ bool SavedWifi::tryCredential(const Credential& credential, const std::atomic<bo
         xSemaphoreTake(mutex_, portMAX_DELAY);
         const bool interrupted = pending_valid_;
         xSemaphoreGive(mutex_);
-        if (interrupted) return false;
+        if (interrupted) break;
     }
+    esp_wifi_disconnect();
     return false;
 }
 
@@ -676,7 +825,9 @@ bool SavedWifi::connect(const std::atomic<bool>& wanted) {
     if (last_saved_attempt_us_ == 0 || now - last_saved_attempt_us_ >= 30000000) {
         setMessage(app::TextId::WifiSearchingSaved, true);
         size_t order[8]{};
-        const size_t candidate_count = rankedCredentialOrder(order, 8);
+        size_t visible_count = 0;
+        AccessPoints targets[8]{};
+        const size_t candidate_count = rankedCredentialOrder(order, 8, visible_count, targets);
         for (size_t position = 0; position < candidate_count; ++position) {
             if (reducedMode() || !wanted.load(std::memory_order_acquire)) return false;
             xSemaphoreTake(mutex_, portMAX_DELAY);
@@ -692,7 +843,7 @@ bool SavedWifi::connect(const std::atomic<bool>& wanted) {
             if (interrupted) return false;
             if (!available) break;
             setMessage(app::TextId::WifiConnectingToFormat, true, saved.ssid);
-            const bool success = tryCredential(saved, wanted);
+            const bool success = tryCredential(saved, wanted, position >= visible_count, &targets[index]);
             std::memset(&saved, 0, sizeof(saved));
             xSemaphoreTake(mutex_, portMAX_DELAY);
             attempt_active_ = false;

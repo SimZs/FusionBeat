@@ -45,6 +45,12 @@ constexpr size_t kMaximumImageBytes = 512 * 1024;
 constexpr unsigned kMaximumJpegDimension = 512;
 constexpr unsigned kArtworkDimension = 136;
 constexpr unsigned kArtworkDetailDimension = 320;
+// One 320x320 PNG needs the 512 KiB download buffer plus roughly three
+// 400 KiB blocks (inflated scanlines, LVGL draw buffer, cover frame). Before
+// a download, release least-recently-used cached covers until the largest
+// free PSRAM block reaches this size, so a large network buffer and PSRAM
+// fragmentation do not leave the decoder without contiguous memory.
+constexpr size_t kCoverDecodeHeadroomBytes = 1280 * 1024;
 constexpr uint32_t kWorkerStackBytes = 12 * 1024;
 // Share spare network-core time with IDLE while downloading or decoding a cover.
 constexpr UBaseType_t kWorkerPriority = tskIDLE_PRIORITY;
@@ -67,7 +73,7 @@ constexpr size_t kMinimumInternalBlock = 7 * 1024;
 // above the decoder's 32 KiB minimum reserve, and the separate 75% PCM guard
 // keeps the auxiliary HTTPS transfer away from an audio underrun.
 constexpr size_t kWebCompressedReserve = 40 * 1024;
-constexpr int kMinimumMatchScore = 90;
+constexpr int kMinimumMatchScore = 85;
 constexpr int64_t kNoMatchCacheUs = 30 * 60 * 1000000LL;
 constexpr int64_t kTransientFailureCacheUs = 2 * 60 * 1000000LL;
 
@@ -161,6 +167,31 @@ char foldLatin(uint32_t codepoint) {
     case 0x00dd: case 0x00fd: case 0x00ff: return 'y';
     case 0x00df: return 's';
     default: return 0;
+    }
+}
+
+// Compare complete labels. Keep punctuation and non-Latin characters so that
+// unrelated names cannot collapse to the same search tokens.
+bool sameRadioLabel(const char* artist, const char* label) {
+    const auto* a = reinterpret_cast<const unsigned char*>(artist);
+    const auto* b = reinterpret_cast<const unsigned char*>(label);
+    auto next = [](const unsigned char*& cursor) -> uint32_t {
+        if (!*cursor) return 0;
+        if (std::isspace(*cursor)) {
+            while (std::isspace(*cursor)) ++cursor;
+            return *cursor ? ' ' : 0;
+        }
+        const uint32_t cp = readUtf8(cursor);
+        const char folded = foldLatin(cp);
+        return folded ? static_cast<uint32_t>(folded) : cp;
+    };
+    while (std::isspace(*a)) ++a;
+    while (std::isspace(*b)) ++b;
+    if (!*a || !*b) return false;
+    for (;;) {
+        const uint32_t left = next(a);
+        if (left != next(b)) return false;
+        if (!left) return true;
     }
 }
 
@@ -789,11 +820,15 @@ int jpegOutput(JDEC* decoder, void* bitmap, JRECT* rectangle) {
 
 media::ArtworkFrame* decodeJpeg(const uint8_t* data, size_t size,
                                 const std::atomic<uint32_t>& latest_serial,
-                                uint32_t serial, unsigned dimension) {
+                                uint32_t serial, unsigned dimension,
+                                bool* out_of_memory = nullptr) {
     if (!data || size < 4 || data[0] != 0xff || data[1] != 0xd8) return nullptr;
     auto* work = static_cast<uint8_t*>(heap_caps_malloc(
         16 * 1024, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
-    if (!work) return nullptr;
+    if (!work) {
+        if (out_of_memory) *out_of_memory = true;
+        return nullptr;
+    }
     JDEC decoder{};
     JpegSession session{};
     session.input = {data, size, 0};
@@ -811,6 +846,7 @@ media::ArtworkFrame* decodeJpeg(const uint8_t* data, size_t size,
         1, offsetof(media::ArtworkFrame, pixels) + payload,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!frame) {
+        if (out_of_memory) *out_of_memory = true;
         heap_caps_free(work);
         return nullptr;
     }
@@ -837,7 +873,8 @@ media::ArtworkFrame* decodeJpeg(const uint8_t* data, size_t size,
 
 media::ArtworkFrame* decodePng(const uint8_t* data, size_t size,
                                const std::atomic<uint32_t>& latest_serial,
-                               uint32_t serial, unsigned dimension) {
+                               uint32_t serial, unsigned dimension,
+                               bool* out_of_memory = nullptr) {
     static constexpr uint8_t signature[] =
         {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
     if (!data || size < 24 ||
@@ -871,6 +908,8 @@ media::ArtworkFrame* decodePng(const uint8_t* data, size_t size,
         decoded->data_size < decoded->header.stride * height) {
         ESP_LOGW(kTag, "album PNG decode failed: %u: %s", error,
                  lodepng_error_text(error));
+        // lodepng error 83: memory allocation failed.
+        if (error == 83 && out_of_memory) *out_of_memory = true;
         if (decoded) lv_draw_buf_destroy(decoded);
         return nullptr;
     }
@@ -884,6 +923,7 @@ media::ArtworkFrame* decodePng(const uint8_t* data, size_t size,
         offsetof(media::ArtworkFrame, pixels) + payload,
         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (!frame) {
+        if (out_of_memory) *out_of_memory = true;
         lv_draw_buf_destroy(decoded);
         return nullptr;
     }
@@ -1110,14 +1150,27 @@ bool AlbumArtworkService::requestMetadata(const app::UiEvent& event) {
     if (!trimmed_artist[0] || !trimmed_title[0]) { clearMetadata(event.generation); return false; }
 
     app::ui_contract::MediaSource source{};
-    bool selected = false;
+    char station[sizeof(fallback_station_)]{};
     portENTER_CRITICAL(&context_mux_);
-    selected = event.generation == selected_generation_;
+    const bool selected = event.generation == selected_generation_;
     source = selected_source_;
+    std::memcpy(station, fallback_station_, sizeof(station));
     portEXIT_CRITICAL(&context_mux_);
     if (!selected) return false;
+    if (source == app::ui_contract::MediaSource::Web &&
+        (sameRadioLabel(trimmed_artist, "reklam") ||
+         sameRadioLabel(trimmed_artist, station))) {
+        // Invalidate pending covers and forget the lookup on color changes.
+        // The metadata event itself still goes to the display and WebUI.
+        clearMetadata(event.generation);
+        return false;
+    }
 
     portENTER_CRITICAL(&context_mux_);
+    if (event.generation != selected_generation_) {
+        portEXIT_CRITICAL(&context_mux_);
+        return false;
+    }
     std::snprintf(current_artist_, sizeof(current_artist_), "%s",
                   trimmed_artist);
     std::snprintf(current_title_, sizeof(current_title_), "%s",
@@ -1405,19 +1458,63 @@ bool AlbumArtworkService::resolveCoverUrl(const Request& request, char* url,
     return current(request) && resolveMusicBrainzCoverUrl(video_artist, video_title, url, capacity);
 }
 
+bool AlbumArtworkService::evictOldestCover() {
+    CacheEntry* oldest = nullptr;
+    for (auto& entry : cache_) {
+        if (entry.frame && (!oldest || entry.last_used < oldest->last_used))
+            oldest = &entry;
+    }
+    if (!oldest) return false;
+    ESP_LOGI(kTag, "album cache evicted for decode headroom: %016llx",
+             static_cast<unsigned long long>(oldest->identity));
+    releaseArtworkFrame(oldest->frame);
+    *oldest = {};
+    return true;
+}
+
+void AlbumArtworkService::ensureDecodeHeadroom() {
+    // The UI and web views receive their own copies, so a cached frame can be
+    // released here without touching the cover currently on screen.
+    while (heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) <
+               kCoverDecodeHeadroomBytes &&
+           evictOldestCover()) {
+    }
+    ESP_LOGI(kTag, "album decode headroom: PSRAM largest=%u free=%u",
+             static_cast<unsigned>(heap_caps_get_largest_free_block(
+                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
+             static_cast<unsigned>(heap_caps_get_free_size(
+                 MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+}
+
 ArtworkFrame* AlbumArtworkService::downloadAndDecode(
-    const Request& request, const char* url) const {
+    const Request& request, const char* url) {
+    ensureDecodeHeadroom();
     Download response{};
     if (!fetch(url, kMaximumImageBytes, response, &latest_serial_, request.serial)) return nullptr;
     const unsigned dimension = kArtworkDetailDimension;
     static constexpr uint8_t png_signature[] =
         {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
-    ArtworkFrame* frame = response.size >= sizeof(png_signature) &&
-        std::memcmp(response.data, png_signature, sizeof(png_signature)) == 0
-        ? decodePng(response.data, response.size, latest_serial_, request.serial,
-                    dimension)
-        : decodeJpeg(response.data, response.size, latest_serial_, request.serial,
-                     dimension);
+    const bool png = response.size >= sizeof(png_signature) &&
+        std::memcmp(response.data, png_signature, sizeof(png_signature)) == 0;
+    auto decode = [&](bool* out_of_memory) {
+        return png
+            ? decodePng(response.data, response.size, latest_serial_,
+                        request.serial, dimension, out_of_memory)
+            : decodeJpeg(response.data, response.size, latest_serial_,
+                         request.serial, dimension, out_of_memory);
+    };
+    bool out_of_memory = false;
+    ArtworkFrame* frame = decode(&out_of_memory);
+    if (!frame && out_of_memory && current(request) && evictOldestCover()) {
+        // Fragmentation can defeat the largest-block check; retry the already
+        // downloaded image once with the whole cover cache released.
+        while (evictOldestCover()) {
+        }
+        ESP_LOGW(kTag, "album decode retry after cache release: PSRAM largest=%u",
+                 static_cast<unsigned>(heap_caps_get_largest_free_block(
+                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+        frame = decode(nullptr);
+    }
     heap_caps_free(response.data);
     return frame;
 }

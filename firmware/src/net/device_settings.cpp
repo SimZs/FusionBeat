@@ -9,11 +9,16 @@
 #include "app/country_codes.h"
 #include "app/time_zone.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "nvs.h"
+#include "nvs_flash.h"
 #include "hal/hardware_config.h"
 #include "net/edge_storage.h"
 
 namespace {
 constexpr char kTag[] = "fusionbeat_settings";
+constexpr char kVolumeNamespace[] = "fb_volume";
+constexpr char kVolumeKey[] = "percent";
 constexpr char kSettingsFile[] = "/edgefs/data/fusionbeat_settings.tsv";
 constexpr char kTemporaryFile[] = "/edgefs/data/fusionbeat_settings.tsv.tmp";
 
@@ -707,6 +712,19 @@ esp_err_t DeviceSettings::begin() {
             }
         }
     }
+    // Older builds stored volume only in the TSV. Keep it as a migration fallback.
+    nvs_handle_t handle{};
+    esp_err_t status = nvs_flash_init();
+    if (status == ESP_OK) status = nvs_open(kVolumeNamespace, NVS_READONLY, &handle);
+    if (status == ESP_OK) {
+        uint8_t percent = 0;
+        status = nvs_get_u8(handle, kVolumeKey, &percent);
+        nvs_close(handle);
+        if (status == ESP_OK && percent <= 100) loaded.volume_percent = percent;
+    }
+    if (status != ESP_OK && status != ESP_ERR_NVS_NOT_FOUND) {
+        ESP_LOGW(kTag, "volume read failed: %s", esp_err_to_name(status));
+    }
     publish(loaded);
     if (repair && !persist(loaded)) return ESP_FAIL;
     ESP_LOGI(kTag, "loaded language=%s theme=%s volume=%u output=%s display=%u/%u%% idle=%u/%us ntp=%s zone=%s clock=%s weather=%s",
@@ -820,12 +838,23 @@ bool DeviceSettings::setBtTrim(int db) {
 
 bool DeviceSettings::setVolume(uint8_t volume_percent) {
     if (volume_percent > 100) return false;
-    DeviceSettingsSnapshot next = snapshot();
-    if (next.volume_percent == volume_percent) return true;
-    next.volume_percent = volume_percent;
-    if (!persist(next)) return false;
-    publish(next);
-    ESP_LOGI(kTag, "saved volume=%u", static_cast<unsigned>(volume_percent));
+    if (volume_percent_.load(std::memory_order_relaxed) == volume_percent) return true;
+    // Replacing the complete settings file during playback can stall BT I2S writes.
+    const int64_t start = esp_timer_get_time();
+    nvs_handle_t handle{};
+    esp_err_t status = nvs_open(kVolumeNamespace, NVS_READWRITE, &handle);
+    if (status == ESP_OK) {
+        status = nvs_set_u8(handle, kVolumeKey, volume_percent);
+        if (status == ESP_OK) status = nvs_commit(handle);
+        nvs_close(handle);
+    }
+    if (status != ESP_OK) {
+        ESP_LOGE(kTag, "volume save failed: %s", esp_err_to_name(status));
+        return false;
+    }
+    volume_percent_.store(volume_percent, std::memory_order_relaxed);
+    ESP_LOGI(kTag, "saved volume=%u nvs_us=%lld", static_cast<unsigned>(volume_percent),
+             static_cast<long long>(esp_timer_get_time() - start));
     return true;
 }
 

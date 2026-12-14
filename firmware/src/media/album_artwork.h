@@ -84,8 +84,9 @@ private:
     bool waitForNetworkWindow(const Request& request) const;
     bool resolveCoverUrl(const Request& request, char* url,
                          size_t capacity) const;
-    ArtworkFrame* downloadAndDecode(const Request& request,
-                                    const char* url) const;
+    ArtworkFrame* downloadAndDecode(const Request& request, const char* url);
+    bool evictOldestCover();
+    void ensureDecodeHeadroom();
     CacheEntry* cachedFrame(uint64_t identity);
     void cacheFrame(uint64_t identity, ArtworkFrame* frame, const char* url);
     void publishWebCover(const Request& request, const char* url);
@@ -118,7 +119,7 @@ private:
     using CoverUrl = char[kCoverUrlSize];
     CoverUrl* urls_ = nullptr;
     uint32_t cache_clock_ = 0;
-    static constexpr size_t kCacheEntries = 4;
+    static constexpr size_t kCacheEntries = 2;
     static constexpr size_t kNegativeEntries = 8;
     CacheEntry cache_[kCacheEntries]{};
     NegativeEntry negative_[kNegativeEntries]{};

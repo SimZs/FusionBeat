@@ -499,6 +499,7 @@ lv_obj_t* settings_diagnostics_build = nullptr;
 lv_obj_t* settings_diagnostics_chip = nullptr;
 lv_obj_t* settings_diagnostics_memory = nullptr;
 lv_obj_t* settings_diagnostics_temperature = nullptr;
+lv_obj_t* settings_restart = nullptr;
 temperature_sensor_handle_t diagnostics_temperature_sensor = nullptr;
 bool diagnostics_temperature_ready = false;
 int64_t diagnostics_next_refresh_us = 0;
@@ -663,6 +664,11 @@ uint32_t wifi_shown_revision = 0;
 uint32_t wifi_list_revision = 0;
 bool wifi_form_open = false;
 bool wifi_setup_active = false;
+// Wi-Fi join QR on the provisioning AP screen. The card is a sibling of
+// wifi_list (not a child), so it never scrolls and never takes focus.
+lv_obj_t* wifi_qr_card = nullptr;
+lv_obj_t* wifi_qr_code = nullptr;
+char wifi_qr_payload[128]{};
 char wifi_selected_ssid[33]{};
 app::TextId wifi_password_status_id = app::TextId::PasswordRequirements;
 char wifi_password_status_detail[40]{};
@@ -795,6 +801,28 @@ void close_overlays();
 void dispatch_action(app::ui_contract::ActionId action);
 void dispatch_remote_action(app::RemoteAction action);
 void restore_encoder_focus_group();
+
+lv_group_t* active_focus_group();
+
+bool cancel_open_dropdowns() {
+    auto* group = active_focus_group();
+    if (!group) return false;
+    bool cancelled = false;
+    uint32_t key = LV_KEY_ESC;
+    for (uint32_t i = 0; i < lv_group_get_obj_count(group); ++i) {
+        auto* obj = lv_group_get_obj_by_index(group, i);
+        if (lv_obj_check_type(obj, &lv_dropdown_class) && lv_dropdown_is_open(obj)) {
+            lv_obj_send_event(obj, LV_EVENT_KEY, &key);
+            cancelled = true;
+        }
+    }
+    if (cancelled) lv_group_set_editing(group, false);
+    return cancelled;
+}
+
+
+
+
 lv_group_t* active_focus_group();
 void activate_encoder_selection();
 
@@ -3561,7 +3589,8 @@ void clear_artwork_detail() {
 }
 
 void close_overlays() {
-    if (active_overlay == app::ui_contract::OverlayId::SettingsMenu) {
+   cancel_open_dropdowns();
+  if (active_overlay == app::ui_contract::OverlayId::SettingsMenu) {
         save_active_settings_menu();
         clock_keyboard_hide();
     }
@@ -3607,7 +3636,8 @@ void show_page(app::ui_contract::PageId page, bool remember) {
     lv_obj_t* target = skin_bindings.pages[app::ui_contract::index(page)];
     if (!target) return;
     close_overlays();
-    if (remember) {
+  cancel_open_dropdowns();
+  if (remember) {
         if (page_history_depth == page_history.size()) {
             for (size_t i = 1; i < page_history.size(); ++i) {
                 page_history[i - 1] = page_history[i];
@@ -5395,7 +5425,10 @@ void dispatch_remote_action(app::RemoteAction action) {
     case RemoteAction::Power: dispatch_action(ActionId::ToggleStandby); break;
     case RemoteAction::PlayPause: dispatch_action(ActionId::TogglePlayPause); break;
     case RemoteAction::Back:
-        if (player_home && encoder_navigation_mode) set_encoder_navigation_mode(false);
+       if (cancel_open_dropdowns()) break;
+
+
+   if (player_home && encoder_navigation_mode) set_encoder_navigation_mode(false);
         else dispatch_action(ActionId::Back);
         break;
     case RemoteAction::Previous: dispatch_action(ActionId::Previous); break;
@@ -5412,10 +5445,19 @@ void dispatch_remote_action(app::RemoteAction action) {
     case RemoteAction::Repeat: dispatch_action(ActionId::CycleRepeat); break;
     case RemoteAction::Weather: dispatch_action(ActionId::OpenWeather); break;
     case RemoteAction::Home: dispatch_action(ActionId::OpenPlayer); break;
-    case RemoteAction::Up:
+    
+
+
+   case RemoteAction::Up:
     case RemoteAction::Left:
     case RemoteAction::Down:
     case RemoteAction::Right: {
+        static int64_t last_nav_us = 0;
+        static RemoteAction last_nav_action = RemoteAction::Count;
+        if (action == last_nav_action && (now_us - last_nav_us) < 220000) break;
+        last_nav_action = action;
+        last_nav_us = now_us;
+
         const bool forward = action == RemoteAction::Down || action == RemoteAction::Right;
         if (player_home && !encoder_navigation_mode) {
             handle_encoder_mode_toggle();
@@ -5426,15 +5468,30 @@ void dispatch_remote_action(app::RemoteAction action) {
             move_playlist_cursor(forward ? 1 : -1);
         } else if (lv_group_t* group = active_focus_group()) {
             auto* focused = lv_group_get_focused(group);
-            if (focused && ((lv_obj_check_type(focused, &lv_dropdown_class) && lv_dropdown_is_open(focused)) ||
-                            lv_group_get_editing(group))) {
-                lv_group_send_data(group, forward ? LV_KEY_RIGHT : LV_KEY_LEFT);
+            if (focused && lv_obj_check_type(focused, &lv_dropdown_class) && lv_dropdown_is_open(focused)) {
+                lv_group_send_data(group, forward ? LV_KEY_DOWN : LV_KEY_UP);
+            } else if (focused && lv_group_get_editing(group)) {
+                const bool increase = action == RemoteAction::Up || action == RemoteAction::Right;
+                bool handled_eq = false;
+                for (size_t b = 0; b < app::kEqualizerBandCount; ++b) {
+                    if (focused == equalizer_sliders[b]) {
+                        const int32_t val = std::clamp<int32_t>(
+                            lv_slider_get_value(focused) + (increase ? 1 : -1), -12, 12);
+                        lv_slider_set_value(focused, val, LV_ANIM_OFF);
+                        lv_obj_send_event(focused, LV_EVENT_VALUE_CHANGED, nullptr);
+                        handled_eq = true;
+                        break;
+                    }
+                }
+                if (!handled_eq) {
+                    lv_group_send_data(group, increase ? LV_KEY_RIGHT : LV_KEY_LEFT);
+                }
             } else if (forward) lv_group_focus_next(group);
             else lv_group_focus_prev(group);
         }
         break;
-    }
-    case RemoteAction::Ok:
+    }    
+case RemoteAction::Ok:
         if (player_home && !encoder_navigation_mode) {
             dispatch_action(ActionId::OpenPlaylist);
             set_encoder_playlist_list_mode(true, true);
@@ -5858,6 +5915,7 @@ void open_settings_menu(SettingsMenuId menu) {
     lv_obj_set_hidden(settings_diagnostics_chip, true);
     lv_obj_set_hidden(settings_diagnostics_memory, true);
     lv_obj_set_hidden(settings_diagnostics_temperature, true);
+    lv_obj_set_hidden(settings_restart, true);
     lv_obj_set_hidden(settings_namedays_label, true);
     lv_obj_set_hidden(settings_namedays_switch, true);
     lv_obj_set_hidden(settings_namedays_status, true);
@@ -6001,6 +6059,8 @@ void open_settings_menu(SettingsMenuId menu) {
         lv_obj_set_hidden(settings_diagnostics_chip, false);
         lv_obj_set_hidden(settings_diagnostics_memory, false);
         lv_obj_set_hidden(settings_diagnostics_temperature, false);
+        lv_obj_set_hidden(settings_restart, false);
+        lv_group_add_obj(group, settings_restart);
         diagnostics_next_refresh_us = 0;
     } else if (menu == SettingsMenuId::Dlna) {
         lv_obj_set_hidden(settings_menu_message, true);
@@ -8288,9 +8348,9 @@ void apply_small_settings_menu_layout() {
         settings_diagnostics_temperature,
     };
     for (size_t index = 0; index < std::size(diagnostic_lines); ++index) {
-        lv_obj_set_size(diagnostic_lines[index], 296, 24);
+        lv_obj_set_size(diagnostic_lines[index], 296, 21);
         lv_obj_set_pos(diagnostic_lines[index], 3,
-                       30 + static_cast<int32_t>(index * 30));
+                       26 + static_cast<int32_t>(index * 25));
         font12(diagnostic_lines[index]);
     }
 
@@ -9154,7 +9214,7 @@ void build_settings_menu_overlay() {
     settings_diagnostics_about = make_translated_label(
         card, app::TextId::AboutTitle, ColorRole::Accent);
     lv_obj_set_size(settings_diagnostics_about, 420, 28);
-    lv_obj_set_pos(settings_diagnostics_about, 6, 22);
+    lv_obj_set_pos(settings_diagnostics_about, 6, 1);
     lv_obj_set_style_text_font(settings_diagnostics_about,
                                &fusionbeat_font_latin_16, 0);
     lv_obj_set_style_text_align(settings_diagnostics_about,
@@ -9172,11 +9232,23 @@ void build_settings_menu_overlay() {
     for (size_t index = 0; index < std::size(diagnostics_labels); ++index) {
         lv_obj_set_size(diagnostics_labels[index], 420, 28);
         lv_obj_set_pos(diagnostics_labels[index], 6,
-                       62 + static_cast<int32_t>(index * 34));
+                       32 + static_cast<int32_t>(index * 30));
         lv_label_set_long_mode(diagnostics_labels[index], LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_align(diagnostics_labels[index],
                                     LV_TEXT_ALIGN_CENTER, 0);
     }
+
+    settings_restart = lv_button_create(card);
+    lv_obj_set_size(settings_restart, kSmallLandscape ? 112 : 144, kSmallLandscape ? 32 : 38);
+    lv_obj_align(settings_restart, LV_ALIGN_BOTTOM_MID, 0, -2);
+    themed_background(settings_restart, ColorRole::Primary);
+    lv_obj_set_style_border_width(settings_restart, 0, 0);
+    lv_obj_set_style_radius(settings_restart, 6, 0);
+    lv_obj_set_style_pad_all(settings_restart, 0, 0);
+    lv_obj_center(make_label(settings_restart, "RESTART", ColorRole::OnPrimary));
+    lv_obj_add_event_cb(settings_restart, [](lv_event_t*) {
+        app::post_command({app::CommandKind::Restart});
+    }, LV_EVENT_CLICKED, nullptr);
 
     settings_weather_keyboard = lv_keyboard_create(root);
     lv_obj_set_size(settings_weather_keyboard,
@@ -9267,6 +9339,7 @@ void build_settings_menu_overlay() {
     lv_obj_set_hidden(settings_diagnostics_chip, true);
     lv_obj_set_hidden(settings_diagnostics_memory, true);
     lv_obj_set_hidden(settings_diagnostics_temperature, true);
+    lv_obj_set_hidden(settings_restart, true);
     lv_obj_set_hidden(settings_weather_country_label, true);
     lv_obj_set_hidden(settings_weather_country, true);
     lv_obj_set_hidden(settings_network_status, true);
@@ -10079,8 +10152,7 @@ void wifi_show_form(const char* ssid) {
 void wifi_select_cb(lv_event_t* event) {
     const size_t index = reinterpret_cast<uintptr_t>(lv_event_get_user_data(event)) - 1;
     if (index >= 12 || !wifi_visible_names[index][0]) return;
-    if (wifi_visible_saved[index] && wifi_manager &&
-        wifi_manager->submitSaved(wifi_visible_names[index])) {
+    if (wifi_manager && wifi_manager->submitSaved(wifi_visible_names[index])) {
         wifi_form_open = false;
         return;
     }
@@ -10299,6 +10371,79 @@ void build_screensaver() {
     lv_obj_set_hidden(screensaver_overlay, true);
 }
 
+// Version 3 codes (29 modules) scale by whole pixels: 3, 4 and 5 px/module.
+constexpr int32_t kWifiQrSize = kSmallLandscape ? 99 : (kCompactLandscape ? 132 : 165);
+constexpr int32_t kWifiQrPad = kSmallLandscape ? 6 : (kCompactLandscape ? 8 : 10); // Two extra white modules.
+constexpr int32_t kWifiQrCardSize = kWifiQrSize + 2 * kWifiQrPad;
+constexpr int32_t kWifiListY = kSmallLandscape ? 84 : (kCompactLandscape ? 84 : 88);
+constexpr int32_t kWifiListHeight = kSmallLandscape ? 116 : (kCompactLandscape ? 151 : 190);
+constexpr int32_t kWifiListPad = kSmallLandscape ? 3 : 5;
+static_assert(kWifiQrCardSize <= kWifiListHeight, "QR card must fit beside the AP list");
+
+// Appends text to a WIFI: QR payload. Field values (escape = true) get the
+// standard escaping of \\ ; , : " ; the literal syntax is copied as is.
+bool append_wifi_qr(char* out, size_t capacity, size_t& used, const char* text, bool escape) {
+    for (const char* p = text; *p; ++p) {
+        const bool special = escape &&
+            (*p == '\\' || *p == ';' || *p == ',' || *p == ':' || *p == '"');
+        if (used + (special ? 2 : 1) >= capacity) return false;
+        if (special) out[used++] = '\\';
+        out[used++] = *p;
+    }
+    out[used] = '\0';
+    return true;
+}
+
+// WIFI:T:nopass;S:<ssid>;; for the open AP, WIFI:T:WPA;S:<ssid>;P:<key>;; otherwise.
+bool build_wifi_qr_payload(const net::WifiSnapshot& wifi, char* out, size_t capacity) {
+    if (!out || capacity == 0 || wifi.ap_ssid[0] == '\0') return false;
+    size_t used = 0;
+    out[0] = '\0';
+    const bool open = wifi.ap_password[0] == '\0';
+    if (!append_wifi_qr(out, capacity, used, open ? "WIFI:T:nopass;S:" : "WIFI:T:WPA;S:", false) ||
+        !append_wifi_qr(out, capacity, used, wifi.ap_ssid, true)) return false;
+    if (!open && (!append_wifi_qr(out, capacity, used, ";P:", false) ||
+                  !append_wifi_qr(out, capacity, used, wifi.ap_password, true))) return false;
+    return append_wifi_qr(out, capacity, used, ";;", false);
+}
+
+void update_wifi_qr(const net::WifiSnapshot& wifi) {
+#if LV_USE_QRCODE
+    if (!wifi_qr_card) return;
+    char payload[sizeof(wifi_qr_payload)];
+    if (!build_wifi_qr_payload(wifi, payload, sizeof(payload))) {
+        lv_obj_set_hidden(wifi_qr_card, true);
+        return;
+    }
+    if (wifi_qr_code && std::strcmp(payload, wifi_qr_payload) == 0) {
+        lv_obj_set_hidden(wifi_qr_card, false);
+        return;
+    }
+    if (!wifi_qr_code) {
+        // Created lazily: only devices that actually show the AP screen pay
+        // for the bitmap (about 2 KB, LVGL heap = PSRAM).
+        wifi_qr_code = lv_qrcode_create(wifi_qr_card);
+        if (!wifi_qr_code) return;
+        lv_qrcode_set_size(wifi_qr_code, kWifiQrSize);
+        lv_qrcode_set_quiet_zone(wifi_qr_code, true);
+        lv_qrcode_set_dark_color(wifi_qr_code, lv_color_black());
+        lv_qrcode_set_light_color(wifi_qr_code, lv_color_white());
+        lv_obj_set_clickable(wifi_qr_code, false);
+        lv_obj_center(wifi_qr_code);
+    }
+    if (lv_qrcode_update(wifi_qr_code, payload, std::strlen(payload)) != LV_RESULT_OK) {
+        wifi_qr_payload[0] = '\0';
+        lv_obj_set_hidden(wifi_qr_card, true);
+        return;
+    }
+    ESP_LOGI(kTag, "AP Wi-Fi QR ready (%d px)", int(kWifiQrSize));
+    std::snprintf(wifi_qr_payload, sizeof(wifi_qr_payload), "%s", payload);
+    lv_obj_set_hidden(wifi_qr_card, false);
+#else
+    (void)wifi;
+#endif
+}
+
 void build_wifi_screen() {
     wifi_overlay = lv_obj_create(lv_layer_top());
     lv_obj_set_size(wifi_overlay, board::kWidth, board::kHeight);
@@ -10355,6 +10500,23 @@ void build_wifi_screen() {
     lv_obj_set_flex_flow(wifi_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(wifi_list, LV_DIR_VER);
     lv_obj_set_scroll_momentum(wifi_list, false);
+#if LV_USE_QRCODE
+    // Rows end left of the QR card; the list itself keeps its full width.
+    lv_obj_set_style_pad_right(wifi_list, kWifiQrCardSize + 2 * kWifiListPad, 0);
+    wifi_qr_card = lv_obj_create(wifi_overlay);
+    lv_obj_set_size(wifi_qr_card, kWifiQrCardSize, kWifiQrCardSize);
+    lv_obj_align(wifi_qr_card, LV_ALIGN_TOP_RIGHT, -kWifiListPad,
+                 kWifiListY + (kWifiListHeight - kWifiQrCardSize) / 2);
+    lv_obj_set_style_bg_color(wifi_qr_card, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(wifi_qr_card, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(wifi_qr_card, 0, 0);
+    lv_obj_set_style_shadow_width(wifi_qr_card, 0, 0);
+    lv_obj_set_style_radius(wifi_qr_card, 4, 0);
+    lv_obj_set_style_pad_all(wifi_qr_card, 0, 0);
+    lv_obj_set_scrollable(wifi_qr_card, false);
+    lv_obj_set_clickable(wifi_qr_card, false);
+    lv_obj_set_hidden(wifi_qr_card, true);
+#endif
     if (ui_capabilities.sd || ui_capabilities.bluetooth) {
         lv_obj_t* offline = lv_button_create(wifi_list);
         lv_obj_set_size(offline, lv_pct(100), kSmallLandscape ? 30 : 34);
@@ -10556,6 +10718,7 @@ void update_wifi_screen() {
                       translated(app::TextId::AccessPointKeyFormat), wifi.ap_password);
         if (std::strcmp(lv_label_get_text(wifi_ap_key_label), ap_key_text) != 0) lv_label_set_text(wifi_ap_key_label, ap_key_text);
         lv_obj_set_hidden(wifi_ap_key_label, wifi.ap_password[0] == '\0');
+        update_wifi_qr(wifi);
         char message[128];
         if (wifi.message_detail[0]) {
             std::snprintf(message, sizeof(message), translated(wifi.message_id), wifi.message_detail);
@@ -11024,7 +11187,32 @@ void render_waveform(uint8_t level) {
                 current - std::max<int32_t>(1, (-delta + 1) / 2));
         }
     }
-    lv_obj_invalidate(waveform_line);
+  
+  if (vu_meter_panel) {
+        const uint8_t boosted = std::min<uint8_t>(100, static_cast<uint32_t>(level) * 118 / 100);
+        const int jitter = static_cast<int>(waveform_random_state % 9) - 4;
+        const uint8_t target_l = boosted;
+        const uint8_t target_r = static_cast<uint8_t>(std::clamp<int>(static_cast<int>(boosted) + jitter, 0, 100));
+        vu_levels[0] = (target_l > vu_levels[0]) ? target_l : (vu_levels[0] > 5 ? vu_levels[0] - 5 : 0);
+        vu_levels[1] = (target_r > vu_levels[1]) ? target_r : (vu_levels[1] > 5 ? vu_levels[1] - 5 : 0);
+
+        if (vu_levels[0] >= vu_peaks[0]) { vu_peaks[0] = vu_levels[0]; vu_hold[0] = 8; }
+        else if (vu_hold[0] > 0) { --vu_hold[0]; }
+        else if (vu_peaks[0] > 2) { vu_peaks[0] -= 2; }
+        else { vu_peaks[0] = 0; }
+
+        if (vu_levels[1] >= vu_peaks[1]) { vu_peaks[1] = vu_levels[1]; vu_hold[1] = 8; }
+        else if (vu_hold[1] > 0) { --vu_hold[1]; }
+        else if (vu_peaks[1] > 2) { vu_peaks[1] -= 2; }
+        else { vu_peaks[1] = 0; }
+
+        lv_obj_invalidate(vu_meter_panel);
+    }
+
+
+
+
+  lv_obj_invalidate(waveform_line);
 }
 
 void update_waveform_playback_state() {
@@ -11345,12 +11533,16 @@ void apply_event(const app::UiEvent& event) {
         if (active_overlay == app::ui_contract::OverlayId::ArtworkDetail)
             refresh_artwork_detail_text();
         break;
-    case app::UiEventKind::AudioLevelChanged:
-        if (waveform_playback_active || waveform_tone_active)
-            update_stereo_meter(event.audio_left, event.audio_right);
+ 
+
+
+  case app::UiEventKind::AudioLevelChanged:
         render_waveform(event.audio_level);
         break;
-    case app::UiEventKind::MetadataChanged:
+   
+
+
+ case app::UiEventKind::MetadataChanged:
         if (event.text_id == app::TextId::NoTrackInfo) {
             show_metadata_placeholder();
         } else {

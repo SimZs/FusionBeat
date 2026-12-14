@@ -313,6 +313,10 @@ esp_err_t sendJsonString(httpd_req_t* request, const char* value) {
     escaped[used++] = '"';
     return httpd_resp_send_chunk(request, escaped, used);
 }
+// The 404 handler has no per-route user_ctx. A plain pointer is used instead
+// of httpd's global_user_ctx, which httpd_stop() would free().
+std::atomic<net::PlaylistWeb*> not_found_owner{nullptr};
+
 } // namespace
 
 namespace net {
@@ -325,6 +329,8 @@ void PlaylistWeb::stop() {
     if (!server_) return;
     app::remove_ui_event_observer(observeUiEvent, this);
     httpd_stop(server_);
+    PlaylistWeb* owner = this;
+    not_found_owner.compare_exchange_strong(owner, nullptr);
     server_ = nullptr;
 }
 
@@ -724,6 +730,11 @@ bool PlaylistWeb::begin() {
         server_ = nullptr;
         return false;
     }
+    // Captive portal: phones probe e.g. /generate_204 or /hotspot-detect.html.
+    // Uses the error-handler slot, not one of the max_uri_handlers routes.
+    not_found_owner.store(this);
+    if (httpd_register_err_handler(server_, HTTPD_404_NOT_FOUND, notFound) != ESP_OK)
+        ESP_LOGW(kTag, "captive portal redirect unavailable");
     ESP_LOGI(kTag, "playlist editor listening on port 80");
     return true;
 }
@@ -981,6 +992,27 @@ esp_err_t PlaylistWeb::page(httpd_req_t* request) {
     httpd_resp_set_hdr(request, "Content-Security-Policy",
                        "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data: https:");
     return httpd_resp_send(request, kPlayerPage, sizeof(kPlayerPage) - 1);
+}
+
+esp_err_t PlaylistWeb::notFound(httpd_req_t* request, httpd_err_code_t error) {
+    PlaylistWeb* self = not_found_owner.load();
+    if (self) {
+        const WifiSnapshot wifi = self->wifi_.snapshot();
+        // Only the provisioning AP is online before the station has an IP.
+        // The HTTP listener is dual-stack, even for an IPv4 AP client.
+        if (wifi.ap_active && !wifi.connected && !wifi.boot_complete &&
+            (request->method == HTTP_GET || request->method == HTTP_HEAD)) {
+            ESP_LOGI(kTag, "captive portal redirect");
+            noCache(request);
+            httpd_resp_set_status(request, "302 Found");
+            httpd_resp_set_hdr(request, "Location", "http://192.168.4.1/");
+            return httpd_resp_send(request, nullptr, 0);
+        }
+    }
+    // Identical to ESP-IDF's default when no 404 handler is registered:
+    // send the stock error page and close the socket.
+    httpd_resp_send_err(request, error, nullptr);
+    return ESP_FAIL;
 }
 
 esp_err_t PlaylistWeb::playlistPage(httpd_req_t* request) {
@@ -1432,7 +1464,15 @@ esp_err_t PlaylistWeb::writeSettings(httpd_req_t* request) {
     constexpr char equalizer_prefix[] = "equalizer=";
     const char* language_code = std::strncmp(body, language_prefix,
         sizeof(language_prefix) - 1) == 0 ? body + sizeof(language_prefix) - 1 : body;
-    if (std::strcmp(body, clock_tts_test) == 0) {
+    if (std::strcmp(body, "restart=1") == 0) {
+        if (self->firmware_update_active_.load(std::memory_order_acquire) ||
+            self->language_install_active_.load(std::memory_order_acquire)) {
+            httpd_resp_set_status(request, "409 Conflict");
+            return httpd_resp_sendstr(request, "Installation in progress");
+        }
+        command.kind = app::CommandKind::Restart;
+        response = "Restart queued";
+    } else if (std::strcmp(body, clock_tts_test) == 0) {
         command.kind = app::CommandKind::TestClockTts;
         response = "Clock TTS test queued";
     } else if (std::strncmp(body, clock_tts_prefix,

@@ -9,6 +9,7 @@
 #include "app/loudness_profile_store.h"
 #include "esp_http_client.h"
 #include "esp_audio_simple_dec.h"
+#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/stream_buffer.h"
 #include "freertos/task.h"
@@ -59,6 +60,15 @@ public:
     }
 
 private:
+    // A web-radio connection replaced in the background. Bytes before
+    // `offset` in the compressed stream belong to the previous connection.
+    struct StreamSplice {
+        uint64_t offset = 0;
+        uint32_t metadata_interval = 0;
+        uint32_t icy_bitrate_kbps = 0;
+        char content_type[64] = {};
+    };
+
     struct DownloadContext {
         uint32_t revision = 0;
         uint32_t ui_generation = 1;
@@ -102,6 +112,8 @@ private:
         char format_name[12] = {};
         uint32_t metadata_interval = 0;
         uint32_t icy_bitrate_kbps = 0;
+        // Decoder-reported or measured bitrate; sizes high-rate refills.
+        uint32_t stream_kbps = 0;
         uint32_t audio_until_metadata = 0;
         uint16_t metadata_remaining = 0;
         size_t metadata_used = 0;
@@ -159,6 +171,10 @@ private:
         int64_t next_cooperative_yield_us = 0;
         StreamBufferHandle_t network_stream = nullptr;
         size_t network_capacity = 0;
+        // Reader task only: while set, response headers of a background
+        // reconnect go here instead of the fields the decoder still uses.
+        StreamSplice* reconnect_headers = nullptr;
+        std::atomic<uint32_t> reconnects{0};
     };
 
     struct NetworkReaderContext {
@@ -175,6 +191,13 @@ private:
         const char* end_reason = "connection ended";
         app::TextId failure_reason = app::TextId::RadioReadFailed;
         uint32_t stack_high_water = 0;
+        // Background reconnect (web radio only; DLNA keeps its byte timeline).
+        bool allow_reconnect = false;
+        QueueHandle_t splices = nullptr;
+        uint64_t written_bytes = 0;
+        uint64_t bytes_since_reconnect = 0;
+        uint32_t failed_reconnects = 0;
+        std::atomic<bool> reconnecting{false};
     };
 
     static void taskEntry(void* context);
@@ -184,6 +207,8 @@ private:
     void run();
     void runMetadata();
     void readNetwork(NetworkReaderContext& context);
+    bool reconnectStream(NetworkReaderContext& reader, const char* reason);
+    void restartStreamParsing(DownloadContext& context, const StreamSplice& splice);
     bool playOnce(const net::Station* station,
                   const net::dlna::PlaybackTrack* dlna_track,
                   size_t index, uint32_t revision, bool& completed, app::RadioFailure& failure);
