@@ -926,16 +926,21 @@ bool allocate_display_buffers(uint8_t*& first, uint8_t*& second,
     bytes_per_buffer = 0;
     selected_lines = 0;
 
-    // Use separate allocations so a single large contiguous block is not
-    // required.  Both buffers remain in fast internal DMA memory; rendering
-    // directly into PSRAM would save SRAM but make every LVGL pixel operation
-    // pass through the external-memory cache.
+#if defined(FUSIONBEAT_DISPLAY_AXS15231B)
+    // queueFlush copies pixels into the rotated framebuffer before returning.
+    // Only the two panel transfer stripes need DMA memory. Keep SRAM for TLS.
+    constexpr uint32_t draw_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    ESP_LOGI(kTag, "AXS LVGL storage: PSRAM");
+#else
+    constexpr uint32_t draw_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
+#endif
+    // Separate allocations avoid requiring one large contiguous block.
     for (int lines = board::kDrawLines;;) {
         const size_t bytes = static_cast<size_t>(board::kWidth) * lines * 2;
         first = static_cast<uint8_t*>(heap_caps_malloc(
-            bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA));
+            bytes, draw_caps));
         second = first ? static_cast<uint8_t*>(heap_caps_malloc(
-            bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA)) : nullptr;
+            bytes, draw_caps)) : nullptr;
         if (first && second) {
             bytes_per_buffer = bytes;
             selected_lines = static_cast<uint16_t>(lines);

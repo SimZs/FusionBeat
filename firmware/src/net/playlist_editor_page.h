@@ -125,6 +125,7 @@ function stationCard(r, i) {
   for (const [node,col] of [[name,0],[url,1],[meta,4],[gain,5]]) {
     node.oninput = () => { r[col]=node.value; mark(); };
   }
+  url.onblur = () => { url.value = r[1] = url.value.trim(); };
   const fav = document.createElement('input');
   fav.type='checkbox';
   fav.checked=r[2]==='1';
@@ -153,7 +154,9 @@ function revealRow(index, selector) {
   card.scrollIntoView({block:'nearest'});
 }
 function move(i,d){let j=i+d;if(j<0||j>=rows.length)return;[rows[i],rows[j]]=[rows[j],rows[i]];mark();render();revealRow(j,d<0?'.actions button:first-child':'.actions button:nth-child(2)')}function remove(i){if(confirm(`Törlöd?\n${rows[i][0]}`)){rows.splice(i,1);mark();render()}}
-function validate(){if(!rows.length||rows.length>512)throw Error('A lista 1–512 állomást tartalmazhat.');rows.forEach((r,i)=>{if(!r[0]||enc.encode(r[0]).length>95)throw Error(`${i+1}. sor: hibás név.`);try{let u=new URL(r[1]);if(!/^https?:$/.test(u.protocol))throw 0}catch{throw Error(`${i+1}. sor: hibás HTTP(S) URL.`)}if(!['0','1'].includes(r[2]))throw Error(`${i+1}. sor: hibás kedvenc mező.`);if(!GENRES.includes(r[3]))throw Error(`${i+1}. sor: ismeretlen műfaj.`);if(r[4]&&!/^\d{1,9}$/.test(r[4]))throw Error(`${i+1}. sor: hibás META ID.`);if(r[5]&&(isNaN(r[5])||Number(r[5])< -15||Number(r[5])>6))throw Error(`${i+1}. sor: a gain -15 és +6 dB között lehet.`)})}
+function validate(){if(!rows.length||rows.length>512)throw Error('A lista 1–512 állomást tartalmazhat.');rows.forEach((r,i)=>{
+  r[1] = r[1].trim();
+  if(!r[0]||enc.encode(r[0]).length>95)throw Error(`${i+1}. sor: hibás név.`);try{let u=new URL(r[1]);if(!/^https?:$/.test(u.protocol))throw 0}catch{throw Error(`${i+1}. sor: hibás HTTP(S) URL.`)}if(!['0','1'].includes(r[2]))throw Error(`${i+1}. sor: hibás kedvenc mező.`);if(!GENRES.includes(r[3]))throw Error(`${i+1}. sor: ismeretlen műfaj.`);if(r[4]&&!/^\d{1,9}$/.test(r[4]))throw Error(`${i+1}. sor: hibás META ID.`);if(r[5]&&(isNaN(r[5])||Number(r[5])< -15||Number(r[5])>6))throw Error(`${i+1}. sor: a gain -15 és +6 dB között lehet.`)})}
 async function load(){try{if(!await editorAllowed())return;let r=await fetch('/api/playlist',{cache:'no-store'});if(!r.ok)throw Error(`HTTP ${r.status}`);parse(await r.text());dirty=false;$('save').disabled=true;render();message(tr('Playlist betöltve.'))}catch(e){message(e.message,true)}}
 
 async function save() {
