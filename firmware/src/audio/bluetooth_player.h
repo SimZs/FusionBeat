@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "audio/audio_output.h"
+#include "audio/bt1058_role.h"
 #include "driver/i2s_common.h"
 #include "driver/uart.h"
 #include "esp_err.h"
@@ -21,12 +22,6 @@ enum class BluetoothPlaybackState : uint8_t {
     Connected,
     Playing,
     Paused,
-};
-
-enum class BluetoothModuleRole : uint8_t {
-    Unknown,
-    Sink,
-    Source,
 };
 
 enum class BluetoothOutputRoute : uint8_t {
@@ -288,6 +283,7 @@ private:
     std::atomic<uint32_t> source_dropped_frames_{0};
     std::atomic<uint32_t> source_pcm_write_frame_{0};
     std::atomic<uint32_t> source_pcm_read_frame_{0};
+    Bt1058RoleProbe role_probe_;
     uint8_t startup_probe_step_ = 0;
     int64_t next_startup_probe_us_ = 0;
     bool startup_probe_active_ = true;

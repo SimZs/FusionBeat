@@ -435,7 +435,7 @@ bool BluetoothPlayer::requestRole(BluetoothModuleRole role) {
     xSemaphoreGive(state_gate_);
     // The Bluetooth task is the sole owner of direction-specific I2S
     // teardown. It observes role_request_revision_ and stops the old path
-    // before issuing MODCFG, avoiding concurrent channel deletion here.
+    // before changing the module role, avoiding concurrent channel deletion here.
     return true;
 #endif
 }
@@ -678,9 +678,10 @@ void BluetoothPlayer::requestStreamInfo() {
 void BluetoothPlayer::serviceStartupProbe(int64_t now_us) {
 #if FUSIONBEAT_HAS_BLUETOOTH
     static constexpr const char* kQueries[] = {
-        "AT",          "AT+VER",     "AT+MODCFG", "AT+NAME",
+        "AT",          "AT+VER",     "AT+MODCFG", "AT+PROFILE",
+        "AT+NAME",
         "AT+BTEN",     "AT+PAIR",    "AT+PLIST",  "AT+I2SCFG",
-        "AT+AUXCFG",   "AT+PROFILE", "AT+AVRCPCFG", "AT+STAT",
+        "AT+AUXCFG",   "AT+AVRCPCFG", "AT+STAT",
     };
     if (!startup_probe_active_) return;
     if (!next_startup_probe_us_) next_startup_probe_us_ = now_us + 250000;
@@ -688,6 +689,7 @@ void BluetoothPlayer::serviceStartupProbe(int64_t now_us) {
 
     if (startup_probe_step_ < sizeof(kQueries) / sizeof(kQueries[0])) {
         const char* command = kQueries[startup_probe_step_++];
+        role_probe_.begin(command);
         ESP_LOGI(kTag, "probe TX: %s", command);
         sendAt(command);
         next_startup_probe_us_ = now_us + 350000;
@@ -737,6 +739,7 @@ void BluetoothPlayer::serviceStartupProbe(int64_t now_us) {
 void BluetoothPlayer::restartStartupProbe(int64_t now_us, int64_t delay_us) {
 #if FUSIONBEAT_HAS_BLUETOOTH
     xSemaphoreTake(state_gate_, portMAX_DELAY);
+    role_probe_ = {};
     snapshot_.module_role = BluetoothModuleRole::Unknown;
     snapshot_.module_i2s_config = -1;
     snapshot_.module_aux_config = -1;
@@ -1914,7 +1917,7 @@ void BluetoothPlayer::serviceRoleReconcile(int64_t now_us) {
     xSemaphoreGive(state_gate_);
 
     if (role == BluetoothModuleRole::Unknown) {
-        fail_transition("MODCFG could not be read");
+        fail_transition("no verified MODCFG or supported PROFILE reply");
         return;
     }
     if (role_reconcile_attempts_ >= 3) {
@@ -1938,15 +1941,15 @@ void BluetoothPlayer::serviceRoleReconcile(int64_t now_us) {
 
     if (role != desired) {
         ++role_reconcile_attempts_;
-        const unsigned modcfg = desired == BluetoothModuleRole::Source ? 1U : 0U;
+        const unsigned value = role_probe_.value(desired);
         ESP_LOGI(kTag,
-                 "switching FSC-BT1058 to %s role (MODCFG=%u, attempt %u/3)",
+                 "switching FSC-BT1058 to %s role (%s=%u, attempt %u/3)",
                  desired == BluetoothModuleRole::Sink ? "sink/input"
                                                       : "source/output",
-                 modcfg, static_cast<unsigned>(role_reconcile_attempts_));
+                 role_probe_.key(), value, static_cast<unsigned>(role_reconcile_attempts_));
         char command[20];
-        std::snprintf(command, sizeof(command), "AT+MODCFG=%u", modcfg);
-        sendAt(command); // MODCFG reboots the module automatically.
+        std::snprintf(command, sizeof(command), "AT+%s=%u", role_probe_.key(), value);
+        sendAt(command); // Both role commands reboot the module.
         role_reconcile_state_ = RoleReconcileState::WaitRoleReboot;
         role_reconcile_due_us_ = 0;
         restartStartupProbe(now_us, 1500000);
@@ -2008,9 +2011,9 @@ void BluetoothPlayer::serviceRoleReconcile(int64_t now_us) {
     ++snapshot_.revision;
     xSemaphoreGive(state_gate_);
     ESP_LOGI(kTag,
-             "FSC-BT1058 %s role verified: MODCFG=%u AUXCFG=%d I2SCFG=%d AVRCPCFG=%d",
+             "FSC-BT1058 %s role verified: %s=%u AUXCFG=%d I2SCFG=%d AVRCPCFG=%d",
              desired == BluetoothModuleRole::Sink ? "sink/input" : "source/output",
-             desired == BluetoothModuleRole::Source ? 1U : 0U,
+             role_probe_.key(), role_probe_.value(desired),
              static_cast<int>(aux_config), static_cast<int>(i2s_config),
              static_cast<int>(avrcp_config));
     if (desired == BluetoothModuleRole::Sink &&
@@ -2057,7 +2060,7 @@ void BluetoothPlayer::run() {
                 settings_operation_ == SettingsOperation::Idle &&
                 !source_audio_enable_pending_;
             xSemaphoreGive(state_gate_);
-            if (settings_idle) requestStatus();
+            if (settings_idle && !startup_probe_active_) requestStatus();
             next_status_us = now + kStatusIntervalUs;
         }
 
@@ -2352,13 +2355,6 @@ void BluetoothPlayer::parseLine(const char* line) {
                settings_operation_ != SettingsOperation::Idle) {
         handleSettingsTerminal(std::strcmp(line, "OK") == 0,
                                esp_timer_get_time());
-    } else if (std::strncmp(line, "+MODCFG=", 8) == 0) {
-        const uint32_t value = unsignedValue(line);
-        const BluetoothModuleRole role = value == 0 ? BluetoothModuleRole::Sink
-                                         : value == 1 ? BluetoothModuleRole::Source
-                                                      : BluetoothModuleRole::Unknown;
-        changed = snapshot_.module_role != role;
-        snapshot_.module_role = role;
     } else if (std::strncmp(line, "+I2SCFG=", 8) == 0) {
         const int8_t value = static_cast<int8_t>(unsignedValue(line));
         changed = snapshot_.module_i2s_config != value;
@@ -2659,14 +2655,6 @@ void BluetoothPlayer::parseLine(const char* line) {
             }
             break;
         }
-    } else if (std::strncmp(line, "+DEVMOD:", 8) == 0) {
-        const BluetoothModuleRole role = std::strcmp(line + 8, "SLAVE") == 0
-                                             ? BluetoothModuleRole::Sink
-                                         : std::strcmp(line + 8, "MASTER") == 0
-                                             ? BluetoothModuleRole::Source
-                                             : BluetoothModuleRole::Unknown;
-        changed = snapshot_.module_role != role;
-        snapshot_.module_role = role;
     } else if (std::strncmp(line, "+STAT=", 6) == 0) {
         unsigned long dev = 0, spp = 0, gatt = 0, hfp = 0;
         unsigned long a2dp = 0, avrcp = 0, bis = 0, cis = 0;
@@ -2753,6 +2741,13 @@ void BluetoothPlayer::parseLine(const char* line) {
             settings_operation_ = SettingsOperation::RefreshListStart;
             settings_due_us_ = esp_timer_get_time();
             settings_deadline_us_ = 0;
+        }
+    }
+    if (startup_probe_active_) {
+        role_probe_.receive(line);
+        if (snapshot_.module_role != role_probe_.role()) {
+            snapshot_.module_role = role_probe_.role();
+            changed = true;
         }
     }
     if (metadata_changed) ++snapshot_.metadata_revision;

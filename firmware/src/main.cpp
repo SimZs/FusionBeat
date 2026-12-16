@@ -1,6 +1,7 @@
 #include "app/event_bus.h"
 #include "app/alarm_service.h"
 #include "app/alarm_store.h"
+#include "app/bluetooth_stop.h"
 #include "app/clock_service.h"
 #include "app/clock_tts_service.h"
 #include "app/favorites_store.h"
@@ -824,6 +825,7 @@ extern "C" void app_main() {
     playlist_web.updateVolumeState(volume_percent, audio_muted);
 
 #if FUSIONBEAT_HAS_BLUETOOTH
+    app::BluetoothStop bluetooth_stop;
     uint32_t bluetooth_revision = UINT32_MAX;
     uint32_t bluetooth_metadata_revision = UINT32_MAX;
     uint32_t bluetooth_settings_revision = UINT32_MAX;
@@ -1278,6 +1280,19 @@ extern "C" void app_main() {
         bluetooth.copySnapshot(bluetooth_snapshot_scratch);
         const audio::BluetoothSnapshot& bluetooth_snapshot =
             bluetooth_snapshot_scratch;
+        const bool bt_source = bluetooth_snapshot.module_role == audio::BluetoothModuleRole::Source &&
+            !bluetooth_snapshot.role_transitioning &&
+            state.source != app::ui_contract::MediaSource::Bluetooth;
+        const bool speaker_connected = bt_source &&
+            (bluetooth_snapshot.connected_address[0] ||
+             bluetooth_snapshot.state == audio::BluetoothPlaybackState::Connected ||
+             bluetooth_snapshot.state == audio::BluetoothPlaybackState::Paused ||
+             bluetooth_snapshot.state == audio::BluetoothPlaybackState::Playing);
+        const auto bt_route = settings.audioOutput();
+        const auto bt_now = esp_timer_get_time();
+        bluetooth_stop.update(bt_now, bt_route, state.source, state.generation,
+                              state.playback == app::Playback::Playing, speaker_connected,
+                              !bt_source || standby_active);
         audio::BluetoothRemoteCommand remote_command{};
         while (bluetooth.popRemoteCommand(remote_command)) {
             if (bluetooth_snapshot.module_role !=
@@ -1292,12 +1307,18 @@ extern "C" void app_main() {
             bool dispatch = true;
             switch (remote_command) {
             case audio::BluetoothRemoteCommand::Play:
+                bluetooth_stop.cancel();
                 dispatch = state.playback != app::Playback::Playing;
                 command.kind = app::CommandKind::ToggleRadio;
                 break;
             case audio::BluetoothRemoteCommand::Pause:
             case audio::BluetoothRemoteCommand::Stop:
-                dispatch = state.playback == app::Playback::Playing;
+                dispatch = state.playback == app::Playback::Playing &&
+                           bt_route == app::ui_contract::AudioOutput::BluetoothOnly;
+                if (state.playback == app::Playback::Playing && speaker_connected &&
+                    bt_route == app::ui_contract::AudioOutput::DacAndBluetooth) {
+                    bluetooth_stop.pause(bt_now);
+                }
                 command.kind = app::CommandKind::ToggleRadio;
                 break;
             case audio::BluetoothRemoteCommand::Next:
@@ -1531,6 +1552,14 @@ extern "C" void app_main() {
         }
 #endif
         app::Command command{};
+#if FUSIONBEAT_HAS_BLUETOOTH
+        // Consume here rather than queuing a delayed toggle that could restart playback.
+        if ((bt_route != app::ui_contract::AudioOutput::BluetoothOnly || !bluetooth_snapshot.settings_busy) &&
+            bluetooth_stop.take(bt_now) && state.playback == app::Playback::Playing) {
+            ESP_LOGI(kTag, "Bluetooth output stop: %s", speaker_connected ? "remote pause" : "disconnected");
+            command.kind = app::CommandKind::ToggleRadio;
+        } else
+#endif
         if (!app::receive_command(command, pdMS_TO_TICKS(250))) continue;
         if (command.kind == app::CommandKind::StationManagerSession) {
             if (command.enabled) {
