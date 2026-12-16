@@ -5,6 +5,8 @@
 #include <cerrno>
 #include <cstdio>
 #include <cstring>
+#include <memory>
+#include <new>
 
 #include "app/event_bus.h"
 #include "esp_heap_caps.h"
@@ -27,7 +29,7 @@ constexpr uint16_t kSsdpPort = 1900;
 constexpr int64_t kDiscoveryWindowUs = 3500000;
 constexpr size_t kMaximumDescriptionBytes = 64 * 1024;
 constexpr size_t kMaximumSoapBytes = 64 * 1024;
-constexpr uint32_t kWorkerStackBytes = 12 * 1024;
+constexpr uint32_t kWorkerStackBytes = 16 * 1024;
 constexpr char kSearchRequest[] =
     "M-SEARCH * HTTP/1.1\r\n"
     "HOST: 239.255.255.250:1900\r\n"
@@ -267,10 +269,10 @@ bool DlnaService::begin() {
 
 bool DlnaService::requestRestore() {
     if (!queue_) return false;
-    // app_main calls this after the Wi-Fi boot gate on its internal stack.
-    // Reading LittleFS from the PSRAM-stack network worker would be unsafe
-    // while the SPI flash cache is temporarily disabled.
-    cache_loaded_ = loadCacheFile();
+    xSemaphoreTake(mutex_, portMAX_DELAY);
+    const bool pending = cache_loaded_;
+    xSemaphoreGive(mutex_);
+    if (!pending) return true;
     Request request{};
     request.kind = RequestKind::Restore;
     return xQueueSend(queue_, &request, 0) == pdTRUE;
@@ -442,25 +444,47 @@ void DlnaService::taskEntry(void* context) {
 void DlnaService::run() {
     Request request{};
     while (xQueueReceive(queue_, &request, portMAX_DELAY) == pdTRUE) {
-        switch (request.kind) {
-        case RequestKind::Restore:
-            restore();
-            break;
-        case RequestKind::Discover:
-            discover();
-            break;
-        case RequestKind::SelectServer:
-            selectServer(request.server_index);
-            break;
-        case RequestKind::Browse:
-            browse(request.object_id, request.starting_index,
-                   request.web_browser);
-            break;
-        case RequestKind::BuildQueue:
-            buildQueue(request.object_id, request.selected_object_id,
-                       request.context_title, request.restoring);
-            break;
+        // Unwind each stage before starting the next. In particular a stale
+        // URL must never keep the restore frame alive throughout discovery.
+        xSemaphoreTake(mutex_, portMAX_DELAY);
+        const bool pending = cache_loaded_;
+        const bool saved_queue = snapshot_.queue_saved;
+        const bool validate = pending && (request.kind == RequestKind::Restore ||
+            request.kind == RequestKind::Browse || request.kind == RequestKind::BuildQueue);
+        if (validate || request.kind == RequestKind::Discover ||
+            request.kind == RequestKind::SelectServer) cache_loaded_ = false;
+        xSemaphoreGive(mutex_);
+
+        bool ready = false;
+        if (validate) {
+            ready = restore();
+            if (!ready && wifi_.connected()) ready = discover();
         }
+        if (request.kind == RequestKind::Discover) ready = discover();
+        if (ready && (request.kind == RequestKind::Restore ||
+                      request.kind == RequestKind::Discover || (saved_queue &&
+                      request.kind == RequestKind::Browse)))
+            restoreQueueOrBrowseRoot();
+
+        if (request.kind == RequestKind::SelectServer) {
+            selectServer(request.server_index);
+        } else if (request.kind == RequestKind::Browse && (!validate || ready)) {
+            // The display may have queued a root browse while restore was running.
+            // Keep the discovery error if its server disappeared in the meantime.
+            xSemaphoreTake(mutex_, portMAX_DELAY);
+            const bool selected = snapshot_.selected_server < snapshot_.server_count;
+            xSemaphoreGive(mutex_);
+            if (selected)
+                browse(request.object_id, request.starting_index, request.web_browser);
+        } else if (request.kind == RequestKind::BuildQueue) {
+            if (validate && !ready) app::post_command({app::CommandKind::DlnaQueueFailed});
+            else buildQueue(request.object_id, request.selected_object_id,
+                            request.context_title, request.restoring);
+        }
+        ESP_LOGI(kTag, "worker request=%u stack_hwm=%u bytes stack=%u bytes",
+                 static_cast<unsigned>(request.kind),
+                 static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)),
+                 static_cast<unsigned>(kWorkerStackBytes));
     }
 }
 
@@ -502,6 +526,8 @@ void DlnaService::restoreQueueOrBrowseRoot() {
 }
 
 bool DlnaService::loadCache() {
+    // Only app_main reads LittleFS. The PSRAM-stack worker does network work on demand.
+    if (!queue_) return false;
     return loadCacheFile();
 }
 
@@ -528,14 +554,14 @@ void DlnaService::setState(DlnaState state, const char* error) {
 }
 
 void DlnaService::publish() {
-    DlnaSnapshot snapshot{};
-    if (!copySnapshot(snapshot)) return;
     app::UiEvent event{};
     event.kind = app::UiEventKind::DlnaChanged;
-    event.generation = snapshot.revision;
-    event.item_count = snapshot.server_count;
-    event.item_index = snapshot.selected_server;
-    std::snprintf(event.text, sizeof(event.text), "%s", snapshot.error);
+    xSemaphoreTake(mutex_, portMAX_DELAY);
+    event.generation = snapshot_.revision;
+    event.item_count = snapshot_.server_count;
+    event.item_index = snapshot_.selected_server;
+    std::snprintf(event.text, sizeof(event.text), "%s", snapshot_.error);
+    xSemaphoreGive(mutex_);
     app::post_ui(event);
 }
 
@@ -652,6 +678,7 @@ bool DlnaService::loadCacheFile() {
             snapshot_.selected_server = static_cast<uint8_t>(index);
         }
     }
+    cache_loaded_ = snapshot_.selected_server < snapshot_.server_count;
     if (current_schema && cache->queue_saved) {
         std::snprintf(queue_container_id_, sizeof(queue_container_id_), "%s",
                       cache->queue_container_id);
@@ -737,49 +764,50 @@ bool DlnaService::persistCacheFile() {
     return okay;
 }
 
-void DlnaService::restore() {
+bool DlnaService::restore() {
     if (!wifi_.connected()) {
         setState(DlnaState::Idle);
-        return;
+        return false;
     }
-    if (!cache_loaded_) {
-        ESP_LOGI(kTag, "no DLNA cache for the current Wi-Fi network");
-        setState(DlnaState::Idle);
-        return;
-    }
-    DlnaSnapshot cached{};
-    copySnapshot(cached);
-    if (cached.selected_server >= cached.server_count) return;
-
-    ServerRecord selected{};
+    char location[dlna::kLocationCapacity]{};
     xSemaphoreTake(mutex_, portMAX_DELAY);
-    selected = servers_[cached.selected_server];
+    const uint8_t index = snapshot_.selected_server;
+    if (index < snapshot_.server_count)
+        std::snprintf(location, sizeof(location), "%s", servers_[index].description_url);
     xSemaphoreGive(mutex_);
     ServerRecord refreshed{};
-    if (selected.description_url[0] &&
-        fetchDescription(selected.description_url, refreshed)) {
+    if (location[0] && fetchDescription(location, refreshed)) {
         xSemaphoreTake(mutex_, portMAX_DELAY);
-        servers_[cached.selected_server] = refreshed;
-        snapshot_.servers[cached.selected_server] = refreshed.summary;
+        servers_[index] = refreshed;
+        snapshot_.servers[index] = refreshed.summary;
         ++snapshot_.revision;
         xSemaphoreGive(mutex_);
         requestCachePersist();
         publish();
-        restoreQueueOrBrowseRoot();
-        return;
+        return true;
     }
-    // A DHCP lease may have changed the server address while the radio was
-    // powered off. Keep the cached UDN selected and rediscover it instead of
-    // trying a known-stale ContentDirectory URL.
     ESP_LOGW(kTag, "cached DLNA endpoint is unavailable; rediscovering it");
-    discover();
+    return false;
 }
 
-void DlnaService::discover() {
+bool DlnaService::discover() {
     if (!wifi_.connected()) {
         setState(DlnaState::Error, "Wi-Fi is not connected");
-        return;
+        return false;
     }
+    struct ScanBuffers {
+        char locations[kMaximumServers][dlna::kLocationCapacity]{};
+        char response[1536]{};
+        dlna::SsdpResponse parsed{};
+        ServerRecord server{};
+    };
+    auto release = [](ScanBuffers* p) { p->~ScanBuffers(); heap_caps_free(p); };
+    void* memory = heap_caps_malloc(sizeof(ScanBuffers), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!memory) {
+        setState(DlnaState::Error, "Not enough PSRAM for SSDP");
+        return false;
+    }
+    std::unique_ptr<ScanBuffers, decltype(release)> buffers(new (memory) ScanBuffers{}, release);
     char previously_selected_udn[dlna::kUdnCapacity]{};
     xSemaphoreTake(mutex_, portMAX_DELAY);
     if (snapshot_.selected_server < snapshot_.server_count) {
@@ -805,7 +833,7 @@ void DlnaService::discover() {
     int socket_handle = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     if (socket_handle < 0) {
         setState(DlnaState::Error, "SSDP socket creation failed");
-        return;
+        return false;
     }
     timeval timeout{};
     timeout.tv_sec = 0;
@@ -820,18 +848,18 @@ void DlnaService::discover() {
              sizeof(local)) != 0) {
         close(socket_handle);
         setState(DlnaState::Error, "SSDP socket bind failed");
-        return;
+        return false;
     }
     sockaddr_in multicast{};
     multicast.sin_family = AF_INET;
     multicast.sin_port = htons(kSsdpPort);
     inet_pton(AF_INET, kSsdpAddress, &multicast.sin_addr);
 
-    char locations[kMaximumServers][dlna::kLocationCapacity]{};
+    auto& locations = buffers->locations;
     size_t location_count = 0;
     const int64_t started = esp_timer_get_time();
     int64_t next_send = started;
-    char response[1536]{};
+    auto& response = buffers->response;
     while (esp_timer_get_time() - started < kDiscoveryWindowUs) {
         const int64_t now = esp_timer_get_time();
         if (now >= next_send) {
@@ -843,7 +871,8 @@ void DlnaService::discover() {
                                       sizeof(response) - 1, 0, nullptr, nullptr);
         if (received <= 0) continue;
         response[received] = '\0';
-        dlna::SsdpResponse parsed{};
+        auto& parsed = buffers->parsed;
+        parsed = {};
         if (!dlna::parseSsdpResponse(response, static_cast<size_t>(received),
                                      parsed)) continue;
         bool duplicate = false;
@@ -863,7 +892,7 @@ void DlnaService::discover() {
     close(socket_handle);
 
     for (size_t index = 0; index < location_count; ++index) {
-        ServerRecord server{};
+        auto& server = buffers->server;
         if (!fetchDescription(locations[index], server)) {
             ESP_LOGW(kTag, "invalid MediaServer description: %s",
                      locations[index]);
@@ -892,16 +921,18 @@ void DlnaService::discover() {
         xSemaphoreGive(mutex_);
         publish();
     }
-    DlnaSnapshot complete{};
-    copySnapshot(complete);
-    if (!complete.server_count) {
+    xSemaphoreTake(mutex_, portMAX_DELAY);
+    const bool found = snapshot_.server_count != 0;
+    const bool selected = snapshot_.selected_server < snapshot_.server_count;
+    xSemaphoreGive(mutex_);
+    if (!found) {
         setState(DlnaState::Error, "No DLNA MediaServer found");
-    } else {
-        requestCachePersist();
-        if (complete.selected_server < complete.server_count)
-            restoreQueueOrBrowseRoot();
-        else setState(DlnaState::Ready);
+        return false;
     }
+    // A transient outage must not replace the saved selection with unrelated servers.
+    if (selected || !previously_selected_udn[0]) requestCachePersist();
+    if (!selected) setState(DlnaState::Ready);
+    return selected;
 }
 
 void DlnaService::selectServer(uint8_t index) {

@@ -78,6 +78,7 @@ public:
     explicit DlnaService(SavedWifi& wifi) : wifi_(wifi) {}
 
     bool begin();
+    bool loadCache();
     bool requestRestore();
     bool requestDiscovery();
     bool requestSelectServer(uint8_t index);
@@ -124,8 +125,8 @@ private:
 
     static void taskEntry(void* context);
     void run();
-    void restore();
-    void discover();
+    bool restore();
+    bool discover();
     void selectServer(uint8_t index);
     void browse(const char* object_id, uint32_t starting_index,
                 bool web_browser = false);
@@ -137,7 +138,6 @@ private:
     bool fetchBrowse(const ServerRecord& server, const char* object_id,
                      uint32_t starting_index, dlna::BrowseEntry* output,
                      dlna::BrowseSummary& summary);
-    bool loadCache();
     bool loadCacheFile();
     bool persistCacheFile();
     void requestCachePersist();
@@ -160,7 +160,7 @@ private:
     char queue_context_title_[96]{};
     DlnaSnapshot snapshot_{};
     DlnaBrowserSnapshot web_browser_{};
-    bool cache_loaded_ = false;
+    bool cache_loaded_ = false; // Pending validation, protected by mutex_.
 };
 
 } // namespace net

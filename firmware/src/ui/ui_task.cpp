@@ -6084,6 +6084,8 @@ void open_settings_menu(SettingsMenuId menu) {
                 lv_group_add_obj(group, settings_dlna_open);
             if (shown_dlna.state == net::DlnaState::Idle) {
                 app::post_command({app::CommandKind::DlnaDiscover});
+            } else if (shown_dlna.selected_server < shown_dlna.server_count) {
+                dlna_service->requestRestore();
             }
         }
     } else if (menu == SettingsMenuId::Future) {

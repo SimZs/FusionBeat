@@ -488,9 +488,7 @@ extern "C" void app_main() {
     const bool dlna_ready = dlna_started && !reduced_mode;
     if (reduced_mode && web_ready) playlist_web.stop();
     if (!reduced_mode && !mqtt.begin()) ESP_LOGE(kTag, "MQTT/Home Assistant service could not start");
-    if (dlna_ready && !dlna.requestRestore()) {
-        ESP_LOGW(kTag, "DLNA cache restore request was not accepted");
-    }
+    if (dlna_ready) dlna.loadCache();
 
     static net::WeatherService weather(settings);
     const bool weather_ready = !reduced_mode && weather.begin();
@@ -540,6 +538,8 @@ extern "C" void app_main() {
                      "no saved DLNA server for the current Wi-Fi; using Web source");
             resume_state.source = app::ui_contract::MediaSource::Web;
             playback_store.save(resume_state);
+        } else if (!dlna.requestRestore()) {
+            ESP_LOGW(kTag, "DLNA cache restore request was not accepted");
         }
     }
     static app::ClockService clock(settings, languages, wifi);
@@ -2414,6 +2414,7 @@ extern "C" void app_main() {
                 resume_state.source = MediaSource::Dlna;
                 state.playback = app::Playback::Paused;
                 ++state.generation;
+                if (!dlna.requestRestore()) postStatus(app::TextId::DlnaError, state.generation);
                 const size_t saved_count = dlna.queueCount();
                 size_t saved_index = 0;
                 if (saved_count) {
