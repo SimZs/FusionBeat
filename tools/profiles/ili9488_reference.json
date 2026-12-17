@@ -8,6 +8,16 @@
     "psram_mb": 8,
     "build_environment": "esp32-s3-st7796"
   },
+  "capabilities": {
+    "backlight": true,
+    "touch": true,
+    "dedicated_sd_spi": false,
+    "min_draw_lines": 4,
+    "allowed_skins": [
+      "builtin",
+      "jani"
+    ]
+  },
   "display": {
     "driver": "ili9488",
     "width": 480,

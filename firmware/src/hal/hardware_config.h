@@ -7,6 +7,7 @@
 // Normalize the editable preprocessor profile into simple feature flags.
 #if defined(FUSIONBEAT_DISPLAY_ST7796) || defined(FUSIONBEAT_DISPLAY_ILI9341) || \
     defined(FUSIONBEAT_DISPLAY_ST7789) || defined(FUSIONBEAT_DISPLAY_ILI9488) || \
+    defined(FUSIONBEAT_DISPLAY_SSD1322) || \
     (defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B))
 #define FUSIONBEAT_HAS_DISPLAY 1
 #else
@@ -160,7 +161,8 @@
 #if (defined(FUSIONBEAT_DISPLAY_ST7796) || \
      defined(FUSIONBEAT_DISPLAY_ILI9341) || \
      defined(FUSIONBEAT_DISPLAY_ST7789) || \
-     defined(FUSIONBEAT_DISPLAY_ILI9488)) && \
+     defined(FUSIONBEAT_DISPLAY_ILI9488) || \
+     defined(FUSIONBEAT_DISPLAY_SSD1322)) && \
     (!defined(FUSIONBEAT_LCD_WIDTH) || !defined(FUSIONBEAT_LCD_HEIGHT) || \
      !defined(FUSIONBEAT_LCD_SPI_HOST) || !defined(FUSIONBEAT_LCD_SCK_GPIO) || \
      !defined(FUSIONBEAT_LCD_MOSI_GPIO) || !defined(FUSIONBEAT_LCD_MISO_GPIO) || \
@@ -358,13 +360,18 @@ static_assert(kBatteryDividerBottomOhm > 0);
 
 #if defined(FUSIONBEAT_DISPLAY_ST7796) || defined(FUSIONBEAT_DISPLAY_ILI9341) || \
     defined(FUSIONBEAT_DISPLAY_ST7789) || defined(FUSIONBEAT_DISPLAY_ILI9488) || \
-    (defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B))
+   defined(FUSIONBEAT_DISPLAY_SSD1322) || \
+ (defined(FUSIONBEAT_DISPLAY_NV3041A) || defined(FUSIONBEAT_DISPLAY_AXS15231B))
 #if defined(FUSIONBEAT_DISPLAY_ILI9488)
 inline constexpr const char* kDisplayControllerName = "ili9488";
 #elif defined(FUSIONBEAT_DISPLAY_ST7789)
 inline constexpr const char* kDisplayControllerName = "st7789";
 #elif defined(FUSIONBEAT_DISPLAY_ILI9341)
 inline constexpr const char* kDisplayControllerName = "ili9341";
+#elif defined(FUSIONBEAT_DISPLAY_SSD1322)
+inline constexpr const char* kDisplayControllerName = "ssd1322";
+
+
 #elif defined(FUSIONBEAT_DISPLAY_AXS15231B)
 inline constexpr const char* kDisplayControllerName = "axs15231b";
 #elif defined(FUSIONBEAT_DISPLAY_NV3041A)
@@ -589,6 +596,9 @@ static_assert(!kSdSharesLcdSpi || kSdCs != kLcdCs,
 #else
 static_assert(!kSdSharesLcdSpi,
               "QSPI display and microSD cannot share one SPI bus");
+#endif
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+static_assert(!kSdSharesLcdSpi && kSdSpiHost != kSpiHost, "SSD1322 and SD need dedicated SPI hosts");
 #endif
 #if defined(FUSIONBEAT_DISPLAY_AXS15231B)
 static_assert(kSpiHost != kSdSpiHost, "AXS15231B requires a dedicated SPI host");

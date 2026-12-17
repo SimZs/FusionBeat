@@ -46,6 +46,9 @@ FusionBeat is an ESP32-S3 internet radio with optional touchscreen controls. Lis
 | [ST7796 with capacitive touch](https://www.aliexpress.com/item/1005005995931721.html) | 3.5″ | 480 × 320 | SPI |
 | [Guition JC4827W543C](https://www.aliexpress.com/item/1005006729377800.html) | 4.3″ | 480 × 272 | QSPI |
 | [Guition JC3248W535C](https://www.aliexpress.com/item/1005007566332450.html) | 3.5″ | 480 × 320 | QSPI |
+| [SSD1322 OLED](docs/INSTALL.md#ssd1322-oled) | — | 256 × 64 | SPI |
+
+For the **SSD1322** grayscale OLED display, the installer automatically selects the [dedicated skin](tools/skins/SSD1322). Use a rotary encoder or an infrared remote to control the radio.
 
 **The factory N4R8 module on the 4.3″ Guition JC4827W543C must be replaced.** See the [JC4827W543C modification guide](docs/Boards/JC4827W543C.md).
 
@@ -79,7 +82,7 @@ Edit stations directly in the radio’s WebUI. Station Manager for Windows lets 
 
 Thank you to everyone who contributed their time and expertise to FusionBeat. I am especially grateful to the people who stayed with the project through design, development and testing.
 
-- **János Nagy** contributed to the firmware, helped fix Bluetooth issues and made album artwork downloads more reliable. He designed and built the **FusionBeat BIG** skin.
+- **János Nagy** contributed to the firmware, helped fix Bluetooth issues and made album artwork downloads more reliable. He designed and built the **FusionBeat BIG** skin and added SSD1322 OLED support with a dedicated interface.
 - **Tamás Nagy** tested the radio throughout development.
 - **Zoltán Unferdorben** tested the radio and designed and refined both the recommended PCB for the Fusion radios and the Bluetooth adapter board.
 - **Scott Barber** came up with the idea for **Station Manager** and developed the application.

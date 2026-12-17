@@ -120,7 +120,7 @@ constexpr uint16_t kUiLedMaxCount = board::kLedStripMaxCount;
 constexpr uint16_t kUiLedMaxCount = 144;
 #endif
 // Run the renderer away from Wi-Fi/TLS on the measured SPI panels.
-#if defined(FUSIONBEAT_DISPLAY_ST7796) || (defined(FUSIONBEAT_DISPLAY_ILI9488) && defined(FUSIONBEAT_TOUCH_FT6X36))
+#if defined(FUSIONBEAT_DISPLAY_ST7796) || defined(FUSIONBEAT_DISPLAY_SSD1322) || (defined(FUSIONBEAT_DISPLAY_ILI9488) && defined(FUSIONBEAT_TOUCH_FT6X36))
 constexpr int kUiCore = 1;
 #else
 constexpr int kUiCore = 0;
@@ -325,6 +325,19 @@ lv_obj_t* output_option_buttons[static_cast<size_t>(
 lv_obj_t* volume_slider = nullptr;
 lv_obj_t* mute_button = nullptr;
 lv_obj_t* mute_label = nullptr;
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+lv_obj_t* g_oled_ch_label = nullptr;
+lv_obj_t* g_oled_src_badge_label = nullptr;
+lv_obj_t* g_oled_vol_box = nullptr;
+lv_obj_t* g_oled_buf_box = nullptr;
+lv_obj_t* g_oled_fmt_box = nullptr;
+lv_obj_t* g_oled_src_box = nullptr;
+lv_obj_t* g_oled_title_box = nullptr;
+uint8_t g_fft_bars[16]{};
+uint8_t g_fft_peaks[16]{};
+uint8_t g_fft_hold[16]{};
+#endif
 lv_obj_t* vu_meter_panel = nullptr;
 void vu_meter_draw_cb(lv_event_t* event);
 uint8_t vu_levels[2]{}, vu_peaks[2]{}, vu_hold[2]{};
@@ -361,8 +374,16 @@ lv_obj_t* playlist_favorites_tab_label = nullptr;
 lv_obj_t* playlist_list = nullptr;
 lv_obj_t* playlist_scroll_spacer = nullptr;
 lv_obj_t* playlist_favorites_placeholder = nullptr;
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+constexpr int32_t kPlaylistRowHeight = 18;
+constexpr int32_t kPlaylistRowPitch = 20;
+#else
 constexpr int32_t kPlaylistRowHeight = 30;
 constexpr int32_t kPlaylistRowPitch = 33;
+#endif
+
+
 constexpr int32_t kPlaylistRowInset = 2;
 constexpr size_t kPlaylistNameCapacity = 256;
 constexpr size_t kFavoriteGridColumns = kSmallLandscape ? 3 : 4;
@@ -820,9 +841,6 @@ bool cancel_open_dropdowns() {
     return cancelled;
 }
 
-
-
-
 lv_group_t* active_focus_group();
 void activate_encoder_selection();
 
@@ -926,6 +944,14 @@ bool allocate_display_buffers(uint8_t*& first, uint8_t*& second,
     bytes_per_buffer = 0;
     selected_lines = 0;
 
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    (void)kMinimumDrawLines;
+    // Synchronous conversion copies the pixels before returning to LVGL.
+    bytes_per_buffer = static_cast<size_t>(board::kWidth) * board::kDrawLines * 2;
+    selected_lines = board::kDrawLines;
+    first = static_cast<uint8_t*>(heap_caps_malloc(bytes_per_buffer, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    return first != nullptr;
+#else
 #if defined(FUSIONBEAT_DISPLAY_AXS15231B)
     // queueFlush copies pixels into the rotated framebuffer before returning.
     // Only the two panel transfer stripes need DMA memory. Keep SRAM for TLS.
@@ -954,6 +980,7 @@ bool allocate_display_buffers(uint8_t*& first, uint8_t*& second,
         lines = std::max(kMinimumDrawLines, lines - 2);
     }
     return false;
+#endif
 }
 
 uint32_t tick_ms() {
@@ -1191,7 +1218,7 @@ void flush_cb(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
     // The display renders directly as big-endian RGB565.  LVGL 9.6 supports
     // this format natively, so no full-buffer byte-swap pass is needed here.
     const size_t bytes = static_cast<size_t>(width) * height * 2;
-#if defined(FUSIONBEAT_DISPLAY_AXS15231B)
+#if defined(FUSIONBEAT_DISPLAY_AXS15231B) || defined(FUSIONBEAT_DISPLAY_SSD1322)
     const esp_err_t err = panel.queueFlush(area->x1, area->y1, area->x2 + 1,
                                            area->y2 + 1, pixels, lv_display_flush_is_last(display));
     constexpr bool bufferCopied = true;
@@ -1741,6 +1768,16 @@ void render_volume() {
         if (shown_muted) lv_obj_add_state(mute_button, LV_STATE_CHECKED);
         else lv_obj_remove_state(mute_button, LV_STATE_CHECKED);
     }
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    if (station_label) {
+        char vol_txt[16];
+        if (shown_muted || shown_volume_percent == 0) std::snprintf(vol_txt, sizeof(vol_txt), "VOL MUTE");
+        else std::snprintf(vol_txt, sizeof(vol_txt), "VOL %u%%", static_cast<unsigned>(shown_volume_percent));
+        lv_label_set_text(station_label, vol_txt);
+    }
+#endif
+
 }
 
 void render_favorite() {
@@ -3446,6 +3483,18 @@ void draw_wifi_signal(lv_event_t* event) {
     arc.center = center;
     arc.start_angle = 220;
     arc.end_angle = 320;
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    arc.width = 1;
+    arc.rounded = false;
+    for (int ring = 1; ring <= 3; ++ring) {
+        const bool active = shown_wifi_level > ring;
+        arc.radius = 1 + 3 * ring;
+        arc.color = active ? lit : grey;
+        arc.opa = active ? LV_OPA_COVER : LV_OPA_40;
+        lv_draw_arc(layer, &arc);
+    }
+#else
     arc.width = 2;
     arc.rounded = true;
     for (int ring = 1; ring <= 3; ++ring) {
@@ -3455,6 +3504,7 @@ void draw_wifi_signal(lv_event_t* event) {
         arc.opa = active ? LV_OPA_COVER : LV_OPA_60;
         lv_draw_arc(layer, &arc);
     }
+#endif
 }
 
 void style_modal_card(lv_obj_t* card) {
@@ -4346,7 +4396,14 @@ void draw_dlna_queue(lv_layer_t* layer, size_t total) {
 
     lv_draw_label_dsc_t label{};
     lv_draw_label_dsc_init(&label);
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    label.font = &fusionbeat_font_latin_12;
+#else
     label.font = &fusionbeat_font_latin_14;
+#endif
+
+
     label.text_local = true;
     const int32_t line_height = lv_font_get_line_height(label.font);
 
@@ -4389,6 +4446,17 @@ void draw_dlna_queue(lv_layer_t* layer, size_t total) {
         const bool cursor = encoder_playlist_list_mode &&
             index == playlist_cursor_index;
         const bool playing = index + 1 == shown_station_number;
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        if (cursor || playing) {
+            highlight.bg_color = lv_color_white();
+            highlight.border_width = 0;
+            lv_draw_rect(layer, &highlight, &row_area);
+            label.color = lv_color_black();
+        } else {
+            label.color = lv_color_white();
+        }
+#else
         if (cursor || playing) {
             highlight.bg_color = lv_color_hex(theme_color(
                 cursor ? ColorRole::Accent : ColorRole::Active));
@@ -4406,6 +4474,7 @@ void draw_dlna_queue(lv_layer_t* layer, size_t total) {
             divider.p2 = {row_area.x2 - 8, divider_y};
             lv_draw_line(layer, &divider);
         }
+#endif
 
         const lv_area_t symbol_area{
             row_area.x1 + 9,
@@ -4736,9 +4805,26 @@ void playlist_draw_cb(lv_event_t* event) {
             area.x2 - kPlaylistRowInset - 4,
             y + kPlaylistRowHeight - 1,
         };
-        const bool cursor = encoder_playlist_list_mode &&
+    const bool cursor = encoder_playlist_list_mode &&
             index == playlist_cursor_index;
         const bool playing = source_index + 1 == shown_station_number;
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        if (cursor) {
+            highlight.bg_color = lv_color_white();
+            highlight.border_width = 0;
+            lv_draw_rect(layer, &highlight, &row_area);
+            label.color = lv_color_black();
+        } else if (playing) {
+            highlight.bg_color = lv_color_black();
+            highlight.border_width = 1;
+            highlight.border_color = lv_color_white();
+            lv_draw_rect(layer, &highlight, &row_area);
+            label.color = lv_color_white();
+        } else {
+            label.color = lv_color_white();
+        }
+#else
         if (cursor || playing) {
             highlight.bg_color = lv_color_hex(theme_color(
                 cursor ? ColorRole::Accent : ColorRole::Active));
@@ -4754,8 +4840,9 @@ void playlist_draw_cb(lv_event_t* event) {
             divider.p2 = {row_area.x2 - 8, divider_y};
             lv_draw_line(layer, &divider);
         }
+#endif
 
-        std::snprintf(title, sizeof(title), "%u.  %s",
+    std::snprintf(title, sizeof(title), "%u.  %s",
                       static_cast<unsigned>(source_index + 1), name);
         label.text = title;
         lv_area_t text_area{
@@ -6114,6 +6201,65 @@ void open_settings_menu(SettingsMenuId menu) {
         lv_group_add_obj(group, settings_clock_tts_to_dropdown);
         lv_group_add_obj(group, settings_clock_tts_test);
     }
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    if (settings_menu_card) {
+        lv_obj_t* root = lv_obj_get_parent(settings_menu_card);
+        if (root) {
+            lv_obj_set_size(root, 256, 64);
+            lv_obj_set_style_pad_all(root, 1, 0);
+            lv_obj_t* header = lv_obj_get_child(root, 0);
+            if (header) lv_obj_set_size(header, 254, 16);
+        }
+        if (settings_menu_close) lv_obj_set_size(settings_menu_close, 22, 16);
+        if (settings_menu_home) {
+            lv_obj_set_size(settings_menu_home, 22, 16);
+            lv_obj_align(settings_menu_home, LV_ALIGN_LEFT_MID, 24, 0);
+        }
+        if (settings_menu_title) {
+            lv_obj_set_size(settings_menu_title, 150, 16);
+            lv_obj_set_style_text_font(settings_menu_title, &fusionbeat_font_latin_12, 0);
+        }
+       lv_obj_set_size(settings_menu_card, 254, 44);
+        lv_obj_set_pos(settings_menu_card, 0, 16);
+        lv_obj_set_style_bg_color(settings_menu_card, lv_color_black(), 0);
+        lv_obj_set_style_pad_all(settings_menu_card, 2, 0);
+        lv_obj_set_style_pad_row(settings_menu_card, 3, 0);
+        lv_obj_set_flex_flow(settings_menu_card, LV_FLEX_FLOW_COLUMN);
+        lv_obj_set_scrollable(settings_menu_card, true);
+        lv_obj_set_scroll_dir(settings_menu_card, LV_DIR_VER);
+
+        const uint32_t cnt = lv_obj_get_child_count(settings_menu_card);
+        for (uint32_t i = 0; i < cnt; ++i) {
+            lv_obj_t* child = lv_obj_get_child(settings_menu_card, static_cast<int32_t>(i));
+            if (!child || lv_obj_is_hidden(child)) continue;
+            lv_obj_set_width(child, 242);
+            lv_obj_set_style_text_font(child, &fusionbeat_font_latin_12, 0);
+            lv_obj_set_scroll_on_focus(child, true);
+            if (lv_obj_check_type(child, &lv_label_class)) {
+                lv_obj_set_height(child, LV_SIZE_CONTENT);
+                lv_obj_set_style_text_color(child, lv_color_white(), 0);
+            } else if (lv_obj_check_type(child, &lv_switch_class)) {
+                lv_obj_set_size(child, 40, 18);
+            } else if (lv_obj_check_type(child, &lv_slider_class)) {
+                lv_obj_set_size(child, 236, 10);
+           } else if (child == settings_network_list || child == settings_dlna_list) {
+                lv_obj_set_size(child, 242, 30);
+            } else {
+                lv_obj_set_height(child, 22);
+            }
+        }
+        if (settings_weather_keyboard) {
+            lv_obj_set_size(settings_weather_keyboard, 256, 48);
+            lv_obj_align(settings_weather_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
+        }
+        if (settings_clock_keyboard) {
+            lv_obj_set_size(settings_clock_keyboard, 256, 48);
+            lv_obj_align(settings_clock_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
+        }
+        lv_obj_scroll_to_y(settings_menu_card, 0, LV_ANIM_OFF);
+    }
+#endif
     show_overlay(app::ui_contract::OverlayId::SettingsMenu);
     if (menu == SettingsMenuId::Diagnostics) refresh_diagnostics(true);
 }
@@ -7011,10 +7157,157 @@ lv_obj_t* make_alarm_field_label(lv_obj_t* parent, app::TextId text,
 
 void build_alarm_screen() {
     using app::ui_contract::PageId;
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    lv_obj_t* root = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(root, 256, 64);
+    lv_obj_set_pos(root, 0, 0);
+    lv_obj_set_style_bg_color(root, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(root, 0, 0);
+    lv_obj_set_style_pad_all(root, 1, 0);
+    lv_obj_set_scrollable(root, false);
+    lv_obj_set_hidden(root, true);
+    bind_page(PageId::Alarm, root);
+    lv_group_t* group = page_focus_groups[app::ui_contract::index(PageId::Alarm)];
+
+    lv_obj_t* header = lv_obj_create(root);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_size(header, 254, 16);
+    lv_obj_set_pos(header, 0, 0);
+    lv_obj_t* back_btn = make_icon_button(header, LV_SYMBOL_LEFT, 22, 16,
+        app::ui_contract::ControlId::Back, app::ui_contract::ActionId::Back, group);
+    lv_obj_set_pos(back_btn, 0, 0);
+    style_header_button(back_btn);
+    lv_obj_t* heading = make_translated_label(header, app::TextId::AlarmHeader, ColorRole::Accent);
+    lv_obj_set_size(heading, 180, 16);
+    lv_obj_set_pos(heading, 24, 0);
+    lv_obj_set_style_text_font(heading, &fusionbeat_font_latin_12, 0);
+    lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, 0);
+
+    lv_obj_t* content = lv_obj_create(root);
+    lv_obj_set_size(content, 254, 44);
+    lv_obj_set_pos(content, 0, 16);
+    lv_obj_set_style_bg_color(content, lv_color_black(), 0);
+    lv_obj_set_style_border_width(content, 0, 0);
+    lv_obj_set_style_pad_all(content, 2, 0);
+    lv_obj_set_style_pad_row(content, 3, 0);
+    lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(content, LV_DIR_VER);
+
+    for (size_t index = 0; index < app::kAlarmCount; ++index) {
+        lv_obj_t* button = lv_button_create(content);
+        lv_obj_set_size(button, 242, 18);
+        lv_obj_set_style_bg_color(button, lv_color_black(), 0);
+        lv_obj_set_style_bg_color(button, lv_color_white(), LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(button, lv_color_make(80, 80, 80), 0);
+        lv_obj_set_style_border_width(button, 1, 0);
+        lv_obj_add_event_cb(button, alarm_slot_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
+        alarm_slot_buttons[index] = button;
+        alarm_slot_labels[index] = make_label(button, "--:--", ColorRole::Text);
+        lv_obj_set_style_text_color(alarm_slot_labels[index], lv_color_white(), 0);
+        lv_obj_set_style_text_color(alarm_slot_labels[index], lv_color_black(), LV_STATE_CHECKED);
+        lv_obj_set_style_text_font(alarm_slot_labels[index], &fusionbeat_font_latin_12, 0);
+        lv_obj_center(alarm_slot_labels[index]);
+        add_focus(group, button);
+    }
+
+    lv_obj_t* en_lbl = make_translated_label(content, app::TextId::AlarmEnabledLabel, ColorRole::Text);
+    lv_obj_set_style_text_font(en_lbl, &fusionbeat_font_latin_12, 0);
+    alarm_enabled_switch = lv_switch_create(content);
+    lv_obj_set_size(alarm_enabled_switch, 40, 18);
+    add_focus(group, alarm_enabled_switch);
+
+    char hours[72]{};
+    char minutes[180]{};
+    size_t hu = 0, mu = 0;
+    for (unsigned v = 0; v < 24; ++v) hu += static_cast<size_t>(std::snprintf(hours + hu, sizeof(hours) - hu, "%s%02u", v ? "\n" : "", v));
+    for (unsigned v = 0; v < 60; ++v) mu += static_cast<size_t>(std::snprintf(minutes + mu, sizeof(minutes) - mu, "%s%02u", v ? "\n" : "", v));
+
+    alarm_hour_dropdown = make_stable_dropdown(content);
+    lv_obj_set_size(alarm_hour_dropdown, 242, 22);
+    lv_obj_set_style_text_font(alarm_hour_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
+    lv_dropdown_set_options(alarm_hour_dropdown, hours);
+    add_focus(group, alarm_hour_dropdown);
+
+    alarm_minute_dropdown = make_stable_dropdown(content);
+    lv_obj_set_size(alarm_minute_dropdown, 242, 22);
+    lv_obj_set_style_text_font(alarm_minute_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
+    lv_dropdown_set_options(alarm_minute_dropdown, minutes);
+    add_focus(group, alarm_minute_dropdown);
+
+    constexpr app::TextId day_texts[7] = {
+        app::TextId::AlarmWeekdayMonday, app::TextId::AlarmWeekdayTuesday,
+        app::TextId::AlarmWeekdayWednesday, app::TextId::AlarmWeekdayThursday,
+        app::TextId::AlarmWeekdayFriday, app::TextId::AlarmWeekdaySaturday,
+        app::TextId::AlarmWeekdaySunday};
+    for (size_t day = 0; day < 7; ++day) {
+        lv_obj_t* button = lv_button_create(content);
+        lv_obj_set_size(button, 242, 18);
+        lv_obj_set_style_bg_color(button, lv_color_black(), 0);
+        lv_obj_set_style_bg_color(button, lv_color_white(), LV_STATE_CHECKED);
+        lv_obj_set_style_border_color(button, lv_color_make(80, 80, 80), 0);
+        lv_obj_set_style_border_width(button, 1, 0);
+        lv_obj_set_checkable(button, true);
+        lv_obj_add_event_cb(button, alarm_day_cb, LV_EVENT_CLICKED, nullptr);
+        lv_obj_t* dl = make_translated_label(button, day_texts[day], ColorRole::Text);
+        lv_obj_set_style_text_font(dl, &fusionbeat_font_latin_12, 0);
+        lv_obj_center(dl);
+        alarm_day_buttons[day] = button;
+        add_focus(group, button);
+    }
+
+    alarm_source_dropdown = make_stable_dropdown(content);
+    lv_obj_set_size(alarm_source_dropdown, 242, 22);
+    lv_obj_set_style_text_font(alarm_source_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
+    add_focus(group, alarm_source_dropdown);
+
+    alarm_volume_value = make_label(content, "35%", ColorRole::Text);
+    lv_obj_set_style_text_font(alarm_volume_value, &fusionbeat_font_latin_12, 0);
+    alarm_volume_slider = lv_slider_create(content);
+    lv_obj_set_size(alarm_volume_slider, 236, 10);
+    lv_slider_set_range(alarm_volume_slider, 0, 100);
+    lv_obj_add_event_cb(alarm_volume_slider, alarm_volume_cb, LV_EVENT_VALUE_CHANGED, nullptr);
+    add_focus(group, alarm_volume_slider);
+
+    alarm_fade_dropdown = make_stable_dropdown(content);
+    lv_obj_set_size(alarm_fade_dropdown, 242, 22);
+    lv_obj_set_style_text_font(alarm_fade_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
+    lv_dropdown_set_options(alarm_fade_dropdown, "0 s\n30 s\n60 s\n120 s\n300 s");
+    add_focus(group, alarm_fade_dropdown);
+
+    alarm_snooze_dropdown = make_stable_dropdown(content);
+    lv_obj_set_size(alarm_snooze_dropdown, 242, 22);
+    lv_obj_set_style_text_font(alarm_snooze_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
+    lv_dropdown_set_options(alarm_snooze_dropdown, "5 min\n10 min\n15 min\n30 min");
+    add_focus(group, alarm_snooze_dropdown);
+
+    alarm_duration_dropdown = make_stable_dropdown(content);
+    lv_obj_set_size(alarm_duration_dropdown, 242, 22);
+    lv_obj_set_style_text_font(alarm_duration_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
+    lv_dropdown_set_options(alarm_duration_dropdown, "15 min\n30 min\n60 min\n90 min\n120 min");
+    add_focus(group, alarm_duration_dropdown);
+
+    alarm_save_button = lv_button_create(content);
+    lv_obj_set_size(alarm_save_button, 242, 20);
+    themed_background(alarm_save_button, ColorRole::Primary);
+    lv_obj_add_event_cb(alarm_save_button, alarm_save_cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* save_lbl = make_translated_label(alarm_save_button, app::TextId::BluetoothAliasSave, ColorRole::OnPrimary);
+    lv_obj_set_style_text_font(save_lbl, &fusionbeat_font_latin_12, 0);
+    lv_obj_center(save_lbl);
+    add_focus(group, alarm_save_button);
+
+    alarm_status_label = make_label(content, "", ColorRole::Muted);
+    lv_obj_set_style_text_font(alarm_status_label, &fusionbeat_font_latin_12, 0);
+    refresh_alarm_editor();
+    return;
+#else
     lv_obj_t* root = nullptr;
     lv_obj_t* content = create_page_shell(PageId::Alarm, app::TextId::AlarmHeader,
                                           root, nullptr, true);
-    lv_obj_set_style_pad_all(content, kSmallLandscape ? 2 :
+
+
+ lv_obj_set_style_pad_all(content, kSmallLandscape ? 2 :
                              (kCompactLandscape ? 4 : 6), 0);
     lv_obj_set_scrollable(content, false);
     lv_group_t* group = page_focus_groups[app::ui_contract::index(PageId::Alarm)];
@@ -7232,16 +7525,105 @@ void build_alarm_screen() {
                    (kCompactLandscape ? 200 : 229));
     lv_label_set_long_mode(alarm_status_label, LV_LABEL_LONG_DOT);
     refresh_alarm_editor();
+#endif
 }
 
 void build_skeleton_pages() {
     using app::ui_contract::PageId;
     lv_obj_t* root = nullptr;
-    build_playlist_screen();
 
+#if !defined(FUSIONBEAT_DISPLAY_SSD1322)
+    build_playlist_screen();
+#endif
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    root = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(root, 256, 64);
+    lv_obj_set_pos(root, 0, 0);
+    lv_obj_set_style_bg_color(root, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(root, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(root, 0, 0);
+    lv_obj_set_style_pad_all(root, 1, 0);
+    lv_obj_set_scrollable(root, false);
+    lv_obj_set_hidden(root, true);
+    bind_page(PageId::Equalizer, root);
+    lv_group_t* eq_grp = page_focus_groups[app::ui_contract::index(PageId::Equalizer)];
+
+    lv_obj_t* eq_hdr = lv_obj_create(root);
+    lv_obj_remove_style_all(eq_hdr);
+    lv_obj_set_size(eq_hdr, 254, 15);
+    lv_obj_set_pos(eq_hdr, 0, 0);
+    lv_obj_t* eq_back = make_icon_button(eq_hdr, LV_SYMBOL_LEFT, 22, 15,
+        app::ui_contract::ControlId::Back, app::ui_contract::ActionId::Back, eq_grp);
+    lv_obj_set_pos(eq_back, 0, 0);
+    style_header_button(eq_back);
+    lv_obj_t* eq_title = make_translated_label(eq_hdr, app::TextId::EqualizerHeader, ColorRole::Accent);
+    lv_obj_set_size(eq_title, 200, 15);
+    lv_obj_set_pos(eq_title, 26, 0);
+    lv_obj_set_style_text_font(eq_title, &fusionbeat_font_latin_12, 0);
+    lv_obj_set_style_text_align(eq_title, LV_TEXT_ALIGN_CENTER, 0);
+
+    lv_obj_t* eq_list = lv_obj_create(root);
+    lv_obj_set_size(eq_list, 254, 46);
+    lv_obj_set_pos(eq_list, 0, 16);
+    lv_obj_set_style_bg_color(eq_list, lv_color_black(), 0);
+    lv_obj_set_style_border_width(eq_list, 0, 0);
+    lv_obj_set_style_pad_all(eq_list, 1, 0);
+    lv_obj_set_style_pad_row(eq_list, 3, 0);
+    lv_obj_set_flex_flow(eq_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(eq_list, LV_DIR_VER);
+
+    equalizer_preset_dropdown = make_stable_dropdown(eq_list);
+    lv_obj_set_size(equalizer_preset_dropdown, 244, 20);
+    lv_obj_set_style_text_font(equalizer_preset_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(equalizer_preset_dropdown, 2, 0);
+    lv_obj_add_event_cb(equalizer_preset_dropdown, equalizer_preset_changed_cb, LV_EVENT_VALUE_CHANGED, nullptr);
+    bind_control(app::ui_contract::ControlId::EqualizerPreset, equalizer_preset_dropdown);
+    add_focus(eq_grp, equalizer_preset_dropdown);
+    update_equalizer_preset_options();
+
+    constexpr const char* kEqNames[5] = {"60Hz", "250Hz", "1kHz", "4kHz", "12kHz"};
+    constexpr app::ui_contract::ControlId kEqCtrls[5] = {
+        app::ui_contract::ControlId::Equalizer60Hz,
+        app::ui_contract::ControlId::Equalizer250Hz,
+        app::ui_contract::ControlId::Equalizer1kHz,
+        app::ui_contract::ControlId::Equalizer4kHz,
+        app::ui_contract::ControlId::Equalizer12kHz,
+    };
+    for (size_t b = 0; b < app::kEqualizerBandCount; ++b) {
+        lv_obj_t* row = lv_obj_create(eq_list);
+        lv_obj_remove_style_all(row);
+        lv_obj_set_size(row, 244, 18);
+        lv_obj_set_scrollable(row, false);
+
+        lv_obj_t* nm = make_label(row, kEqNames[b], ColorRole::Text);
+        lv_obj_set_size(nm, 44, 14);
+        lv_obj_set_pos(nm, 0, 2);
+        lv_obj_set_style_text_color(nm, lv_color_white(), 0);
+        lv_obj_set_style_text_font(nm, &fusionbeat_font_latin_12, 0);
+
+        equalizer_sliders[b] = lv_slider_create(row);
+        lv_obj_set_size(equalizer_sliders[b], 136, 8);
+        lv_obj_set_pos(equalizer_sliders[b], 46, 5);
+        lv_slider_set_range(equalizer_sliders[b], -12, 12);
+        lv_obj_add_event_cb(equalizer_sliders[b], equalizer_band_changed_cb, LV_EVENT_VALUE_CHANGED, reinterpret_cast<void*>(b));
+        bind_control(kEqCtrls[b], equalizer_sliders[b]);
+        add_focus(eq_grp, equalizer_sliders[b]);
+
+        equalizer_value_labels[b] = make_label(row, "0 dB", ColorRole::Text);
+        lv_obj_set_size(equalizer_value_labels[b], 54, 14);
+        lv_obj_set_pos(equalizer_value_labels[b], 188, 2);
+        lv_obj_set_style_text_color(equalizer_value_labels[b], lv_color_white(), 0);
+        lv_obj_set_style_text_font(equalizer_value_labels[b], &fusionbeat_font_latin_12, 0);
+        lv_obj_set_style_text_align(equalizer_value_labels[b], LV_TEXT_ALIGN_RIGHT, 0);
+    }
+    refresh_equalizer_controls();
+
+#else
     lv_obj_t* content = create_page_shell(PageId::Equalizer,
                                           app::TextId::EqualizerHeader, root,
                                           nullptr, true);
+
     lv_obj_set_scrollable(content, false);
     lv_group_t* equalizer_group = page_focus_groups[
         app::ui_contract::index(PageId::Equalizer)];
@@ -7346,12 +7728,18 @@ void build_skeleton_pages() {
         lv_obj_align(name, LV_ALIGN_BOTTOM_MID, 0, 0);
         ui_build_yield();
     }
-    refresh_equalizer_controls();
+  refresh_equalizer_controls();
+#endif
 
+#if !defined(FUSIONBEAT_DISPLAY_SSD1322)
     build_weather_screen();
+#endif
 
     build_alarm_screen();
 
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    lv_obj_t* content = nullptr;
+#endif
     content = create_page_shell(PageId::SettingDetail,
                                 app::TextId::SettingDetailHeader, root,
                                 nullptr, true);
@@ -7372,9 +7760,42 @@ lv_obj_t* create_modal(app::ui_contract::OverlayId overlay, app::TextId title,
     bind_overlay(overlay, root);
 
     lv_obj_t* card = lv_obj_create(root);
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    lv_obj_set_size(card, 254, 62);
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_black(), 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_border_color(card, lv_color_white(), 0);
+    lv_obj_set_style_radius(card, 4, 0);
+    lv_obj_set_style_pad_all(card, 2, 0);
+    lv_obj_set_scroll_dir(card, LV_DIR_VER);
+    lv_obj_t* heading = make_translated_label(card, title, ColorRole::Accent);
+    lv_obj_set_size(heading, 210, 14);
+    lv_obj_set_style_text_font(heading, &fusionbeat_font_latin_12, 0);
+    lv_obj_t* close = lv_button_create(card);
+    lv_obj_set_size(close, 24, 16);
+    lv_obj_align(close, LV_ALIGN_TOP_RIGHT, 0, 0);
+    themed_background(close, ColorRole::Primary);
+    skin_adapter.bindAction(close, app::ui_contract::ActionId::CloseOverlay);
+    add_focus(overlay_focus_groups[app::ui_contract::index(overlay)], close);
+    lv_obj_t* close_icon = make_label(close, LV_SYMBOL_CLOSE, ColorRole::OnPrimary);
+    lv_obj_set_style_text_font(close_icon, &lv_font_montserrat_14, 0);
+    lv_obj_center(close_icon);
+    lv_obj_t* body = make_translated_label(card, message, ColorRole::Text);
+    lv_obj_set_width(body, 244);
+    lv_obj_set_height(body, LV_SIZE_CONTENT);
+    lv_obj_set_pos(body, 0, 16);
+    lv_obj_set_style_text_color(body, lv_color_white(), 0);
+    lv_obj_set_style_text_font(body, &fusionbeat_font_latin_12, 0);
+    lv_label_set_long_mode(body, LV_LABEL_LONG_WRAP);
+    ui_build_yield();
+    return body;
+#else
     lv_obj_set_size(card, kSmallLandscape ? 270 : 390,
                     kSmallLandscape ? 156 : 190);
-    lv_obj_center(card);
+
+ lv_obj_center(card);
     themed_background(card, ColorRole::Surface);
     lv_obj_set_style_border_width(card, 0, 0);
     style_modal_card(card);
@@ -7408,6 +7829,7 @@ lv_obj_t* create_modal(app::ui_contract::OverlayId overlay, app::TextId title,
     lv_obj_set_style_text_align(body, LV_TEXT_ALIGN_CENTER, 0);
     ui_build_yield();
     return body;
+#endif
 }
 
 void render_bluetooth_settings() {
@@ -7780,7 +8202,131 @@ void build_bluetooth_settings_overlay() {
     lv_group_t* group = overlay_focus_groups[app::ui_contract::index(
         OverlayId::BluetoothSettings)];
 
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
     bluetooth_settings_overlay = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(bluetooth_settings_overlay, 256, 64);
+    lv_obj_set_pos(bluetooth_settings_overlay, 0, 0);
+    lv_obj_set_style_bg_color(bluetooth_settings_overlay, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(bluetooth_settings_overlay, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(bluetooth_settings_overlay, 0, 0);
+    lv_obj_set_style_pad_all(bluetooth_settings_overlay, 1, 0);
+    lv_obj_set_scrollable(bluetooth_settings_overlay, false);
+    lv_obj_set_hidden(bluetooth_settings_overlay, true);
+    bind_overlay(OverlayId::BluetoothSettings, bluetooth_settings_overlay);
+
+    lv_obj_t* header = lv_obj_create(bluetooth_settings_overlay);
+    lv_obj_remove_style_all(header);
+    lv_obj_set_size(header, 254, 15);
+    lv_obj_set_pos(header, 0, 0);
+    lv_obj_t* back = make_icon_button(header, LV_SYMBOL_LEFT, 22, 15,
+        app::ui_contract::ControlId::Back, app::ui_contract::ActionId::Back, group);
+    lv_obj_set_pos(back, 0, 0);
+    style_header_button(back);
+    lv_obj_t* heading = make_translated_label(header, app::TextId::BluetoothSettingsLabel, ColorRole::Accent);
+    lv_obj_set_size(heading, 200, 15);
+    lv_obj_set_pos(heading, 26, 0);
+    lv_obj_set_style_text_font(heading, &fusionbeat_font_latin_12, 0);
+    lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, 0);
+
+    lv_obj_t* card = lv_obj_create(bluetooth_settings_overlay);
+    lv_obj_set_size(card, 254, 46);
+    lv_obj_set_pos(card, 0, 16);
+    lv_obj_set_style_bg_color(card, lv_color_black(), 0);
+    lv_obj_set_style_border_width(card, 0, 0);
+    lv_obj_set_style_pad_all(card, 1, 0);
+    lv_obj_set_style_pad_row(card, 2, 0);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(card, LV_DIR_VER);
+
+    bluetooth_settings_connection = make_label(card, "", ColorRole::Text);
+    lv_obj_set_width(bluetooth_settings_connection, 244);
+    lv_obj_set_style_text_color(bluetooth_settings_connection, lv_color_white(), 0);
+    lv_obj_set_style_text_font(bluetooth_settings_connection, &fusionbeat_font_latin_12, 0);
+
+    bluetooth_settings_status = make_translated_label(card, app::TextId::BluetoothSettingsBusy, ColorRole::Muted);
+    lv_obj_set_width(bluetooth_settings_status, 244);
+    lv_obj_set_style_text_font(bluetooth_settings_status, &fusionbeat_font_latin_12, 0);
+
+    bluetooth_refresh_button = lv_button_create(card);
+    lv_obj_set_size(bluetooth_refresh_button, 244, 18);
+    themed_background(bluetooth_refresh_button, ColorRole::Primary);
+    lv_obj_add_event_cb(bluetooth_refresh_button, bluetooth_refresh_cb, LV_EVENT_CLICKED, nullptr);
+    add_focus(group, bluetooth_refresh_button);
+    lv_obj_t* r_lbl = make_translated_label(bluetooth_refresh_button, app::TextId::BluetoothRefresh, ColorRole::OnPrimary);
+    lv_obj_set_style_text_font(r_lbl, &fusionbeat_font_latin_12, 0);
+    lv_obj_center(r_lbl);
+
+    bluetooth_scan_button = lv_button_create(card);
+    lv_obj_set_size(bluetooth_scan_button, 244, 18);
+    themed_background(bluetooth_scan_button, ColorRole::Accent);
+    lv_obj_add_event_cb(bluetooth_scan_button, bluetooth_scan_cb, LV_EVENT_CLICKED, nullptr);
+    add_focus(group, bluetooth_scan_button);
+    lv_obj_t* s_lbl = make_translated_label(bluetooth_scan_button, app::TextId::BluetoothScan, ColorRole::OnPrimary);
+    lv_obj_set_style_text_font(s_lbl, &fusionbeat_font_latin_12, 0);
+    lv_obj_center(s_lbl);
+
+    bluetooth_paired_list = lv_obj_create(card);
+    lv_obj_set_size(bluetooth_paired_list, 244, 42);
+    lv_obj_set_style_bg_color(bluetooth_paired_list, lv_color_black(), 0);
+    lv_obj_set_style_border_width(bluetooth_paired_list, 0, 0);
+    lv_obj_set_style_pad_all(bluetooth_paired_list, 0, 0);
+    lv_obj_set_layout(bluetooth_paired_list, LV_LAYOUT_NONE);
+    lv_obj_set_scroll_dir(bluetooth_paired_list, LV_DIR_VER);
+
+    for (size_t index = 0; index < kBluetoothScanDeviceLimit; ++index) {
+        bluetooth_scan_rows[index] = lv_obj_create(bluetooth_paired_list);
+        lv_obj_set_size(bluetooth_scan_rows[index], 240, 26);
+        lv_obj_set_style_bg_color(bluetooth_scan_rows[index], lv_color_black(), 0);
+        lv_obj_set_style_border_color(bluetooth_scan_rows[index], lv_color_make(80, 80, 80), 0);
+        lv_obj_set_style_border_width(bluetooth_scan_rows[index], 1, 0);
+        lv_obj_set_style_pad_all(bluetooth_scan_rows[index], 1, 0);
+        bluetooth_scan_labels[index] = make_label(bluetooth_scan_rows[index], "", ColorRole::Text);
+        lv_obj_set_size(bluetooth_scan_labels[index], 204, 22);
+        lv_obj_set_style_text_color(bluetooth_scan_labels[index], lv_color_white(), 0);
+        lv_obj_set_style_text_font(bluetooth_scan_labels[index], &fusionbeat_font_latin_12, 0);
+        bluetooth_scan_connect_buttons[index] = lv_button_create(bluetooth_scan_rows[index]);
+        lv_obj_set_size(bluetooth_scan_connect_buttons[index], 26, 20);
+        lv_obj_align(bluetooth_scan_connect_buttons[index], LV_ALIGN_RIGHT_MID, -1, 0);
+        lv_obj_add_event_cb(bluetooth_scan_connect_buttons[index], bluetooth_scan_connect_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
+        add_focus(group, bluetooth_scan_connect_buttons[index]);
+        lv_obj_set_hidden(bluetooth_scan_rows[index], true);
+    }
+    for (size_t index = 0; index < kBluetoothPairedDeviceLimit; ++index) {
+        bluetooth_pair_rows[index] = lv_obj_create(bluetooth_paired_list);
+        lv_obj_set_size(bluetooth_pair_rows[index], 240, 26);
+        lv_obj_set_style_bg_color(bluetooth_pair_rows[index], lv_color_black(), 0);
+        lv_obj_set_style_border_color(bluetooth_pair_rows[index], lv_color_make(80, 80, 80), 0);
+        lv_obj_set_style_border_width(bluetooth_pair_rows[index], 1, 0);
+        lv_obj_set_style_pad_all(bluetooth_pair_rows[index], 1, 0);
+        lv_obj_set_clickable(bluetooth_pair_rows[index], true);
+        lv_obj_add_event_cb(bluetooth_pair_rows[index], bluetooth_paired_activate_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
+        add_focus(group, bluetooth_pair_rows[index]);
+        bluetooth_pair_labels[index] = make_label(bluetooth_pair_rows[index], "", ColorRole::Text);
+        lv_obj_set_size(bluetooth_pair_labels[index], 176, 22);
+        lv_obj_set_style_text_color(bluetooth_pair_labels[index], lv_color_white(), 0);
+        lv_obj_set_style_text_font(bluetooth_pair_labels[index], &fusionbeat_font_latin_12, 0);
+        bluetooth_pair_connect_buttons[index] = lv_button_create(bluetooth_pair_rows[index]);
+        lv_obj_set_size(bluetooth_pair_connect_buttons[index], 24, 20);
+        lv_obj_align(bluetooth_pair_connect_buttons[index], LV_ALIGN_RIGHT_MID, -28, 0);
+        lv_obj_add_event_cb(bluetooth_pair_connect_buttons[index], bluetooth_paired_activate_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
+        add_focus(group, bluetooth_pair_connect_buttons[index]);
+        bluetooth_pair_connect_labels[index] = make_label(bluetooth_pair_connect_buttons[index], LV_SYMBOL_BLUETOOTH, ColorRole::Text);
+        lv_obj_center(bluetooth_pair_connect_labels[index]);
+        bluetooth_forget_buttons[index] = lv_button_create(bluetooth_pair_rows[index]);
+        lv_obj_set_size(bluetooth_forget_buttons[index], 24, 20);
+        lv_obj_align(bluetooth_forget_buttons[index], LV_ALIGN_RIGHT_MID, -1, 0);
+        lv_obj_add_event_cb(bluetooth_forget_buttons[index], bluetooth_forget_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
+        add_focus(group, bluetooth_forget_buttons[index]);
+        lv_obj_set_hidden(bluetooth_pair_rows[index], true);
+    }
+    bluetooth_no_paired_label = make_translated_label(bluetooth_paired_list, app::TextId::BluetoothNoDevices, ColorRole::Muted);
+    lv_obj_set_style_text_font(bluetooth_no_paired_label, &fusionbeat_font_latin_12, 0);
+    lv_obj_center(bluetooth_no_paired_label);
+    render_bluetooth_settings();
+    return;
+#else
+
+   bluetooth_settings_overlay = lv_obj_create(lv_layer_top());
     lv_obj_set_size(bluetooth_settings_overlay, board::kWidth, board::kHeight);
     lv_obj_set_pos(bluetooth_settings_overlay, 0, 0);
     themed_background(bluetooth_settings_overlay, ColorRole::Background);
@@ -8111,6 +8657,7 @@ void build_bluetooth_settings_overlay() {
     add_focus(group, bluetooth_keyboard);
     lv_obj_set_hidden(bluetooth_keyboard, true);
     render_bluetooth_settings();
+#endif
 }
 
 void weather_keyboard_hide() {
@@ -10084,9 +10631,12 @@ void build_artwork_detail_overlay() {
 void build_skeleton_overlays() {
     using app::ui_contract::OverlayId;
     build_artwork_detail_overlay();
+
+#if !defined(FUSIONBEAT_DISPLAY_SSD1322)
     build_source_picker();
     build_output_picker();
-    build_alarm_overlay();
+#endif
+  build_alarm_overlay();
     build_settings_menu_overlay();
     build_station_manager_overlay();
     build_firmware_update_overlay();
@@ -11216,14 +11766,22 @@ void render_waveform(uint8_t level) {
         lv_obj_invalidate(vu_meter_panel);
     }
 
-
-
-
-  lv_obj_invalidate(waveform_line);
+    lv_obj_invalidate(waveform_line);
 }
 
 void update_waveform_playback_state() {
-    if (!waveform_playback_active && !waveform_tone_active) update_stereo_meter(0, 0, true);
+    if (!waveform_playback_active && !waveform_tone_active) {
+        update_stereo_meter(0, 0, true);
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        std::fill(std::begin(g_fft_bars), std::end(g_fft_bars), 0);
+        std::fill(std::begin(g_fft_peaks), std::end(g_fft_peaks), 0);
+        std::fill(std::begin(g_fft_hold), std::end(g_fft_hold), 0);
+        if (vu_meter_panel) lv_obj_invalidate(vu_meter_panel);
+#endif
+    }
+
+
     if (!waveform_line) return;
     const bool active = waveform_playback_active || waveform_tone_active;
     if (active) {
@@ -11369,11 +11927,25 @@ void apply_event(const app::UiEvent& event) {
         shown_duration_ms = 0;
         render_progress();
         if (audio_info_label) lv_label_set_text(audio_info_label, "--");
+
+#if !defined(FUSIONBEAT_DISPLAY_SSD1322)
         char position[24];
         std::snprintf(position, sizeof(position), "%u / %u",
                       event.station_number, event.station_total);
         lv_label_set_text(station_label, position);
-        if (active_page == app::ui_contract::PageId::Playlist) {
+#else
+        if (g_oled_ch_label) {
+            char ch_txt[8];
+            if (event.station_number > 0) {
+                std::snprintf(ch_txt, sizeof(ch_txt), "%02u", static_cast<unsigned>(event.station_number));
+            } else {
+                std::snprintf(ch_txt, sizeof(ch_txt), "--");
+            }
+            lv_label_set_text(g_oled_ch_label, ch_txt);
+        }
+#endif
+
+   if (active_page == app::ui_contract::PageId::Playlist) {
             refresh_playlist_layout(false);
         }
         // Keep the full-screen cover open when its own Previous/Next controls
@@ -11453,9 +12025,21 @@ void apply_event(const app::UiEvent& event) {
             lv_label_set_text(title_label, event.text);
         }
         break;
-    case app::UiEventKind::MediaSourceChanged: {
+     case app::UiEventKind::MediaSourceChanged: {
         clear_favorite_artwork_cache();
         shown_media_source = event.media_source;
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        if (g_oled_src_badge_label) {
+            const char* tag = shown_media_source == app::ui_contract::MediaSource::Sd ? "SD"
+                            : shown_media_source == app::ui_contract::MediaSource::Dlna ? "DLNA"
+                            : shown_media_source == app::ui_contract::MediaSource::Bluetooth ? "BT"
+                            : "WEB";
+            lv_label_set_text(g_oled_src_badge_label, tag);
+        }
+        if (g_oled_src_box) lv_obj_invalidate(g_oled_src_box);
+#endif
+
         lv_obj_set_hidden(buffer_label, shown_media_source == app::ui_contract::MediaSource::Bluetooth);
         lv_obj_set_hidden(buffer_bar, shown_media_source == app::ui_contract::MediaSource::Bluetooth);
         if (shown_media_source == app::ui_contract::MediaSource::Dlna) {
@@ -11534,14 +12118,22 @@ void apply_event(const app::UiEvent& event) {
         shown_volume_percent = std::min<uint8_t>(event.volume_percent, 100);
         shown_muted = event.muted;
         render_volume();
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        if (g_oled_vol_box) lv_obj_invalidate(g_oled_vol_box);
+#endif
+
         break;
     case app::UiEventKind::AudioFormatChanged:
         render_audio_format(event);
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        if (g_oled_fmt_box) lv_obj_invalidate(g_oled_fmt_box);
+#endif
+
         if (active_overlay == app::ui_contract::OverlayId::ArtworkDetail)
             refresh_artwork_detail_text();
         break;
- 
-
 
   case app::UiEventKind::AudioLevelChanged:
         render_waveform(event.audio_level);
@@ -11555,7 +12147,12 @@ void apply_event(const app::UiEvent& event) {
         } else {
             show_track_metadata(event);
         }
-        clear_artwork_detail();
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        if (g_oled_title_box) lv_obj_invalidate(g_oled_title_box);
+#endif
+
+ clear_artwork_detail();
         if (active_overlay == app::ui_contract::OverlayId::ArtworkDetail) {
             show_artwork_detail_preview();
             refresh_artwork_detail_text();
@@ -11603,7 +12200,12 @@ void apply_event(const app::UiEvent& event) {
                           sizeof(shown_wifi_ip_address), "%s",
                           event.secondary_text);
             render_telemetry();
-        }
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        if (g_oled_buf_box) lv_obj_invalidate(g_oled_buf_box);
+#endif
+
+   }
         if (battery_changed) {
             shown_battery_available = event.battery_available;
             shown_battery_percent = event.battery_percent;
@@ -12295,6 +12897,11 @@ void task(void* context) {
     ESP_ERROR_CHECK(allocate_display_buffers(draw_buffer_first, draw_buffer_second,
                                              buffer_bytes, display_draw_lines)
                         ? ESP_OK : ESP_ERR_NO_MEM);
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    ESP_LOGI(kTag, "OLED LVGL PSRAM: 1 x %u lines (%u bytes), synchronous 4-bit transfer",
+             unsigned(display_draw_lines), unsigned(buffer_bytes));
+#else
     ESP_LOGI(kTag,
              "LVGL draw buffers: 2 x %u lines (%u bytes each), preferred=%d, "
              "%s, SPI=%s",
@@ -12302,6 +12909,7 @@ void task(void* context) {
              static_cast<unsigned>(buffer_bytes), board::kDrawLines,
              kDisplayColorFormatName,
              board::kStrictSharedSpiTransactions ? "strict" : "DMA-overlap");
+#endif
     lv_display_set_buffers(ui_display, draw_buffer_first, draw_buffer_second, buffer_bytes,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(ui_display, flush_cb);

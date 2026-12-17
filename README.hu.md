@@ -46,6 +46,9 @@ A FusionBeat ESP32-S3-ra épülő, érintőkijelzővel is használható internet
 | [ST7796 kapacitív érintőpanellel](https://www.aliexpress.com/item/1005005995931721.html) | 3,5″ | 480 × 320 | SPI |
 | [Guition JC4827W543C](https://www.aliexpress.com/item/1005006729377800.html) | 4,3″ | 480 × 272 | QSPI |
 | [Guition JC3248W535C](https://www.aliexpress.com/item/1005007566332450.html) | 3,5″ | 480 × 320 | QSPI |
+| [SSD1322 OLED](docs/INSTALL.hu.md#ssd1322-oled) | — | 256 × 64 | SPI |
+
+Az **SSD1322** szürkeárnyalatos OLED kijelzőhöz a telepítő automatikusan kiválasztja a [saját skint](tools/skins/SSD1322). A rádiót enkóderrel vagy infravörös távirányítóval kezelheted.
 
 **A 4,3″-os Guition JC4827W543C gyári N4R8 modulját cserélni kell.** A lépéseket a [JC4827W543C átalakítási útmutatójában](docs/Boards/JC4827W543C.hu.md) találod.
 
@@ -79,7 +82,7 @@ Az állomásokat közvetlenül a rádió webes felületén szerkesztheted. A Win
 
 Köszönöm mindenkinek, aki idejét és tudását adta a FusionBeat fejlesztéséhez. Külön köszönöm azoknak, akik a tervezéstől a tesztelésig kitartóan dolgoztak a projekten.
 
-- **Nagy János** részt vett a firmware fejlesztésében, a Bluetooth-hibák javításában és az albumborítók letöltésének megbízhatóbbá tételében. Ő álmodta meg és készítette el a **FusionBeat BIG** skint.
+- **Nagy János** részt vett a firmware fejlesztésében, a Bluetooth-hibák javításában és az albumborítók letöltésének megbízhatóbbá tételében. Ő tervezte és készítette el a **FusionBeat BIG** skint. Az SSD1322 OLED kijelző támogatását és a hozzá tartozó kezelőfelületet is neki köszönhetjük.
 - **Nagy Tamás** kitartóan tesztelte a rádiót a fejlesztés során.
 - **Unferdorben Zoltán** a tesztelés mellett megtervezte és továbbfejlesztette a Fusion rádiókhoz ajánlott nyomtatott áramköri lapot, valamint a Bluetooth-adapter paneljét.
 - **Scott Barber** ötletéből született meg a **Station Manager**, és a programot is ő fejlesztette.

@@ -8,6 +8,16 @@
     "psram_mb": 8,
     "build_environment": "esp32-s3-axs15231b"
   },
+  "capabilities": {
+    "backlight": true,
+    "touch": true,
+    "dedicated_sd_spi": true,
+    "min_draw_lines": 10,
+    "allowed_skins": [
+      "builtin",
+      "jani"
+    ]
+  },
   "display": {
     "driver": "axs15231b",
     "width": 480,
@@ -29,7 +39,11 @@
     "data2_gpio": 40,
     "data3_gpio": 39,
     "default_rotation_180": false,
-    "te_gpio": 38
+    "te_gpio": 38,
+    "weather_color_adjust": "Profile default",
+    "boot_logo_color_adjust": "Profile default",
+    "station_logo_color_adjust": "Profile default",
+    "cover_art_color_adjust": "Profile default"
   },
   "i2c": {
     "port": 0,
@@ -83,7 +97,8 @@
     "driver": "pcm5102a",
     "data_gpio": 41,
     "bclk_gpio": 42,
-    "lrck_gpio": 2
+    "lrck_gpio": 2,
+    "mclk_gpio": -1
   },
   "amplifier": {
     "enabled": false,
@@ -144,5 +159,34 @@
   "metadata": {
     "description": "Guition JC3248W535EN with QSPI display, I2C touch, separate SD bus and MCP23017 encoder.",
     "menu_label": "Guition JC3248W535EN (3.5\") · AXS15231B + AXS15231B · 480×320"
+  },
+  "encoder2": {
+    "enabled": false
+  },
+  "buttons": {
+    "play": {
+      "driver": "off"
+    },
+    "prev": {
+      "driver": "off"
+    },
+    "next": {
+      "driver": "off"
+    },
+    "mode": {
+      "driver": "off"
+    },
+    "rgb": {
+      "driver": "off"
+    },
+    "set": {
+      "driver": "off"
+    },
+    "wthr": {
+      "driver": "off"
+    },
+    "plist": {
+      "driver": "off"
+    }
   }
 }

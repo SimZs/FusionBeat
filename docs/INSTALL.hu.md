@@ -7,7 +7,7 @@
 1. Csomagold ki a teljes kiadást egy mappába. A `tools` és a `firmware` mappa egymás mellé kerüljön.
 2. Indítsd el a `tools/FusionBeatInstaller.exe` programot. A telepítő automatikusan megtalálja a mellékelt firmware-forrást. Ha máshová tetted, a **File → Firmware folder** menüben jelölheted ki az adott kiadás `firmware` mappáját.
 3. Az első fordításkor a telepítő automatikusan letölti a Pythont és a PlatformIO-t, majd az ESP32-S3 fordítóeszközeit. Ehhez internetkapcsolat, több GB szabad lemezterület és idő kell. A **Build → Prepare build environment** menüponttal a Python és a PlatformIO letöltését előre is elindíthatod. Később a program a saját Windows-fiókodban tárolt eszközöket használja.
-4. Válaszd ki a rádiód kijelzőjét és érintésvezérlőjét. A **Normal** módban add meg a bekötéshez használt GPIO-k számát, és kapcsold ki azokat a perifériákat, amelyeket nem építettél be. Opcionálisan választhatsz másodlagos nyelvet és névnaptárat. Az angol nyelv be van építve. A **Setup WiFi** gombbal előre megadhatod a hálózatodat. Frissítéskor kikapcsolt **Full erase** mellett is hozzáadhatsz hálózatot vagy módosíthatod a jelszavát. Üres lista esetén a telepítő kihagyja a Wi-Fi-adatok írását. A [**Skin**](../tools/skins/README.hu.md) mezőben választhatsz a rendelkezésre álló megjelenések között. A telepítő induláskor a `tools/skins` mappából olvassa a választékot. Érintésvezérlő nélküli profilon a főképernyő alsó gombsora helyén sztereó VU-méter jelenik meg.
+4. Válaszd ki a rádiód kijelzőjét és érintésvezérlőjét. A **Normal** módban add meg a bekötéshez használt GPIO-k számát, és kapcsold ki azokat a perifériákat, amelyeket nem építettél be. Opcionálisan választhatsz másodlagos nyelvet és névnaptárat. Az angol nyelv be van építve. A **Setup WiFi** gombbal előre megadhatod a hálózatodat. Frissítéskor kikapcsolt **Full erase** mellett is hozzáadhatsz hálózatot vagy módosíthatod a jelszavát. Üres lista esetén a telepítő kihagyja a Wi-Fi-adatok írását. A [**Skin**](../tools/skins/README.hu.md) mezőben választhatsz a rendelkezésre álló megjelenések között. A telepítő induláskor a `tools/skins` mappából olvassa a választékot. Érintésvezérlés nélküli TFT-kijelzőn a főképernyő alsó gombsora helyén sztereó VU-méter jelenik meg.
 5. Ha először csak kipróbálnád a fordítást, válaszd a **Build firmware** gombot. A lefordított csomag a `%USERPROFILE%\.fusionbeat\builds` mappába kerül. Ehhez még nem kell rádió.
 6. Telepítéshez csatlakoztasd a rádiót USB-adatkábellel, és válaszd ki a COM-portját. A **Full erase** teljesen törli a rádiót, a lejátszási listával és a beállításokkal együtt. Első, tiszta telepítéshez használd. A beállításaid megtartásához frissítés előtt kapcsold ki!
 7. A **Build + upload** lefordítja és feltölti a firmware-t. Egy korábban elkészült, azonos hardverhez való csomagot a **Build → Install existing build package…** menüponttal telepíthetsz. Itt a `build-manifest.json` fájlt tartalmazó mappát válaszd. A részletes súgót az **F1** nyitja meg.
@@ -21,6 +21,19 @@ A **Keep** jelölésű mappák megmaradnak. Nézd át a **Delete** jelölésű m
 Minden sikeres fordítás után a telepítő automatikusan megtartja profilonként a három legutóbbi firmware-csomagot, valamint az aktuális és az előzőleg használt firmware-verzió fordítási gyorsítótárát. A régebbi csomagokat és gyorsítótárakat törli. Sikertelen fordításkor eltávolítja az érintett fordítási környezet köztes fájljait. A mentett profilok, a firmware forrásfájljai, a helyreállítási mentések és a fejlesztőeszközök megmaradnak.
 
 **Ha egy csomagot később is szeretnél újrafordítás nélkül telepíteni**, másold át a teljes, `build-manifest.json` fájlt is tartalmazó csomagmappát a `%USERPROFILE%\.fusionbeat\builds` könyvtáron kívülre.
+
+## SSD1322 OLED
+
+A **Hardware profile** listában válaszd az **SSD1322 OLED · 256×64** profilt. A **Skin** mezőben automatikusan az **SSD1322 256x64 OLED** jelenik meg. Ennél a profilnál egyetlen skin használható, ezért a mező inaktív. A rádiót enkóderrel vagy infravörös távirányítóval kezelheted.
+
+A [gyári profil](../tools/profiles/ssd1322_reference.json) a kijelzőhöz és a microSD-kártyához külön SPI-buszt használ. A táblázatban az ESP32-S3 GPIO-számai szerepelnek.
+
+| Eszköz | SPI host | SCK | MOSI | MISO | CS | D/C |
+| --- | --- | --- | --- | --- | --- | --- |
+| SSD1322 | 2 | 12 | 11 | — | 10 | 9 |
+| microSD | 1 | 42 | 2 | 17 | 1 | — |
+
+A telepítő frissítésekor az EXE-vel együtt másold át a `profiles` és a `skins` mappát is. Ha a **Skin** mezőben a Classic jelenik meg, ellenőrizd a profil `capabilities.allowed_skins` listáját. Az OLED-profilban csak a `ssd1322-oled` azonosító szerepelhet.
 
 ## Guition JC4827W543C (NV3041A és GT911)
 

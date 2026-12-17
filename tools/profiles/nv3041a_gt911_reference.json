@@ -8,6 +8,16 @@
     "psram_mb": 8,
     "build_environment": "esp32-s3-nv3041a"
   },
+  "capabilities": {
+    "backlight": true,
+    "touch": true,
+    "dedicated_sd_spi": true,
+    "min_draw_lines": 10,
+    "allowed_skins": [
+      "builtin",
+      "jani"
+    ]
+  },
   "display": {
     "driver": "nv3041a",
     "width": 480,

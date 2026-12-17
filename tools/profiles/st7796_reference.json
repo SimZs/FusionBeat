@@ -8,6 +8,16 @@
     "psram_mb": 8,
     "build_environment": "esp32-s3-st7796"
   },
+  "capabilities": {
+    "backlight": true,
+    "touch": true,
+    "dedicated_sd_spi": false,
+    "min_draw_lines": 10,
+    "allowed_skins": [
+      "builtin",
+      "jani"
+    ]
+  },
   "display": {
     "driver": "st7796",
     "width": 480,
@@ -25,7 +35,12 @@
     "draw_lines": 12,
     "invert_colors": true,
     "madctl": 224,
-    "theme_polarity_inverted": true
+    "theme_polarity_inverted": true,
+    "weather_color_adjust": "Profile default",
+    "boot_logo_color_adjust": "Profile default",
+    "station_logo_color_adjust": "Profile default",
+    "cover_art_color_adjust": "Profile default",
+    "native_rotation_180": false
   },
   "i2c": {
     "port": 0,
@@ -60,7 +75,8 @@
     "button_gpio": 5,
     "steps_per_detent": 4,
     "direction": -1,
-    "long_press_ms": 700
+    "long_press_ms": 700,
+    "driver": "ec11"
   },
   "power_button": {
     "enabled": true,
@@ -85,7 +101,8 @@
     "driver": "pcm5102a",
     "data_gpio": 38,
     "bclk_gpio": 21,
-    "lrck_gpio": 47
+    "lrck_gpio": 47,
+    "mclk_gpio": -1
   },
   "amplifier": {
     "enabled": true,
@@ -146,5 +163,34 @@
   "metadata": {
     "description": "The currently tested FusionBeat ESP32-S3/ST7796 hardware.",
     "menu_label": "ST7796 + FT6x36 · 480×320"
+  },
+  "encoder2": {
+    "enabled": false
+  },
+  "buttons": {
+    "play": {
+      "driver": "off"
+    },
+    "prev": {
+      "driver": "off"
+    },
+    "next": {
+      "driver": "off"
+    },
+    "mode": {
+      "driver": "off"
+    },
+    "rgb": {
+      "driver": "off"
+    },
+    "set": {
+      "driver": "off"
+    },
+    "wthr": {
+      "driver": "off"
+    },
+    "plist": {
+      "driver": "off"
+    }
   }
 }

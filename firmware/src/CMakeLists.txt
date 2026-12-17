@@ -52,6 +52,7 @@ idf_component_register(
         "net/playlist_web.cpp"
         "hal/display_profile.cpp"
         "hal/spi_tft_display.cpp"
+        "hal/ssd1322_display.cpp"
         "hal/axs15231b_display.cpp"
         "hal/axs15231b_touch.cpp"
         "hal/nv3041a_display.cpp"

@@ -8,6 +8,15 @@
     "psram_mb": 8,
     "build_environment": "esp32-s3-st7789-xpt2046"
   },
+  "capabilities": {
+    "backlight": true,
+    "touch": true,
+    "dedicated_sd_spi": false,
+    "min_draw_lines": 10,
+    "allowed_skins": [
+      "builtin"
+    ]
+  },
   "display": {
     "driver": "st7789",
     "width": 320,

@@ -7,7 +7,7 @@
 1. Extract the complete release into one folder. Keep the `tools` and `firmware` folders side by side.
 2. Run `tools/FusionBeatInstaller.exe`. The installer finds the bundled firmware source automatically. If you moved it, use **File → Firmware folder** to select the release’s `firmware` folder.
 3. On the first build, the installer downloads Python, PlatformIO and the ESP32-S3 build tools. Allow time for the downloads and have an internet connection and several GB of free disk space available. To prepare Python and PlatformIO in advance, choose **Build → Prepare build environment**. Subsequent builds reuse the tools stored under your Windows account.
-4. Select your display and touch controller. In **Normal** mode, enter the GPIO numbers for your wiring and disable any peripherals you have not installed. English is built in. You can select a second language and a name-day calendar. Use **Setup WiFi** to enter network credentials in advance. You can add a network or change its password during an update with **Full erase** turned off. Leaving the list empty skips the Wi-Fi settings write. Choose a [**Skin**](../tools/skins/README.md) from the list loaded from `tools/skins` at startup. On profiles without touch, a stereo VU meter takes the place of the player buttons at the bottom of the main screen.
+4. Select your display and touch controller. In **Normal** mode, enter the GPIO numbers for your wiring and disable any peripherals you have not installed. English is built in. You can select a second language and a name-day calendar. Use **Setup WiFi** to enter network credentials in advance. You can add a network or change its password during an update with **Full erase** turned off. Leaving the list empty skips the Wi-Fi settings write. Choose a [**Skin**](../tools/skins/README.md) from the list loaded from `tools/skins` at startup. On TFT displays without touch, a stereo VU meter takes the place of the player buttons at the bottom of the main screen.
 5. To try a build without a radio connected, choose **Build firmware**. The resulting package is saved in `%USERPROFILE%\.fusionbeat\builds`.
 6. For installation, connect the radio with a USB data cable and select its COM port. **Full erase** clears the radio, including its playlist and settings. Use it for a clean first installation. Turn it off when updating to keep your settings.
 7. Choose **Build + upload** to compile and flash the firmware. To install a package already built for the same hardware, choose **Build → Install existing build package…** and select the folder containing `build-manifest.json`. Press **F1** for installer help.
@@ -21,6 +21,19 @@ Folders marked **Keep** stay in place. Review the folders marked **Delete**, the
 After each successful build, the installer keeps the three most recent firmware packages per profile and the build caches for the current and previously used firmware versions. It removes older packages and caches. If a build fails, the installer removes intermediate files for the affected build environment. Saved profiles, firmware source files, recovery backups and development tools stay in place.
 
 **To keep a package for later installation without rebuilding**, copy the entire package folder, including `build-manifest.json`, to a location outside `%USERPROFILE%\.fusionbeat\builds`.
+
+## SSD1322 OLED
+
+Select **SSD1322 OLED · 256×64** under **Hardware profile**. The installer automatically selects **SSD1322 256x64 OLED**. The **Skin** field is disabled because this profile supports a single skin. Use a rotary encoder or an infrared remote to control the radio.
+
+The [reference profile](../tools/profiles/ssd1322_reference.json) uses separate SPI buses for the display and the microSD card. The pin numbers below are ESP32-S3 GPIOs.
+
+| Device | SPI host | SCK | MOSI | MISO | CS | D/C |
+| --- | --- | --- | --- | --- | --- | --- |
+| SSD1322 | 2 | 12 | 11 | — | 10 | 9 |
+| microSD | 1 | 42 | 2 | 17 | 1 | — |
+
+When updating the installer, copy the `profiles` and `skins` folders along with the EXE. If the **Skin** field shows Classic, check the profile’s `capabilities.allowed_skins` list. Its only entry should be `ssd1322-oled`.
 
 ## Guition JC4827W543C (NV3041A and GT911)
 
