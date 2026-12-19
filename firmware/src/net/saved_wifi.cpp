@@ -5,6 +5,7 @@
 #include <cstring>
 
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "esp_log.h"
 #include "esp_netif.h"
@@ -28,9 +29,9 @@ constexpr EventBits_t kConnected = BIT0;
 constexpr EventBits_t kDisconnected = BIT1;
 // AP records are comparatively large. Keeping 20-32 of them on app_main's
 // stack exhausted the remaining boot stack during the new ranking scan. Both
-// scan paths are serialized by SavedWifi::scanning_, so one static scratch
-// buffer is sufficient.
-wifi_ap_record_t wifi_scan_records[32]{};
+// scan paths are serialized by SavedWifi::scanning_. Keep one shared
+// result buffer in PSRAM. These are copies of scan results, not DMA buffers.
+wifi_ap_record_t* wifi_scan_records = nullptr;
 
 bool validCredential(const char* ssid, const char* password) {
     if (!ssid || !password) return false;
@@ -159,6 +160,12 @@ void SavedWifi::loadCredentials(const char* path, bool own) {
 
 esp_err_t SavedWifi::begin() {
     if (ready_.load(std::memory_order_acquire)) return ESP_OK;
+    if (!wifi_scan_records) {
+        wifi_scan_records = static_cast<wifi_ap_record_t*>(heap_caps_calloc_prefer(
+            32, sizeof(wifi_ap_record_t), 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT,
+            MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+        if (!wifi_scan_records) return ESP_ERR_NO_MEM;
+    }
     reduced_mode_.store(esp_reset_reason() == ESP_RST_SW &&
                         next_boot_request == kReducedBootRequest);
     next_boot_request = 0;

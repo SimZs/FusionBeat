@@ -334,6 +334,8 @@ lv_obj_t* g_oled_buf_box = nullptr;
 lv_obj_t* g_oled_fmt_box = nullptr;
 lv_obj_t* g_oled_src_box = nullptr;
 lv_obj_t* g_oled_title_box = nullptr;
+void oled_update_fft_bars(uint8_t level);
+void oled_reset_meters();
 uint8_t g_fft_bars[16]{};
 uint8_t g_fft_peaks[16]{};
 uint8_t g_fft_hold[16]{};
@@ -361,6 +363,7 @@ void update_stereo_meter(uint8_t left, uint8_t right, bool reset = false) {
     }
     if (changed) lv_obj_invalidate(vu_meter_panel);
 }
+
 lv_obj_t* shuffle_button = nullptr;
 lv_obj_t* repeat_button = nullptr;
 lv_obj_t* repeat_label = nullptr;
@@ -376,8 +379,8 @@ lv_obj_t* playlist_scroll_spacer = nullptr;
 lv_obj_t* playlist_favorites_placeholder = nullptr;
 
 #if defined(FUSIONBEAT_DISPLAY_SSD1322)
-constexpr int32_t kPlaylistRowHeight = 18;
-constexpr int32_t kPlaylistRowPitch = 20;
+constexpr int32_t kPlaylistRowHeight = 14;
+constexpr int32_t kPlaylistRowPitch = 15;
 #else
 constexpr int32_t kPlaylistRowHeight = 30;
 constexpr int32_t kPlaylistRowPitch = 33;
@@ -2211,30 +2214,59 @@ lv_obj_t* make_label(lv_obj_t* parent, const char* text, ColorRole role) {
 
 lv_obj_t* make_stable_dropdown(lv_obj_t* parent) {
     lv_obj_t* dropdown = lv_dropdown_create(parent);
-    // The caption uses FusionBeat's extended Latin font. The chevron is an
-    // LVGL symbol, so it must always come from the built-in symbol font.
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    lv_obj_set_style_text_font(dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
+    lv_obj_set_style_text_font(dropdown, &lv_font_montserrat_14, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(dropdown, lv_color_black(), LV_PART_MAIN);
+    lv_obj_set_style_text_color(dropdown, lv_color_white(), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(dropdown, lv_color_white(), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_text_color(dropdown, lv_color_black(), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_text_color(dropdown, lv_color_black(),
+                                static_cast<lv_style_selector_t>(LV_PART_INDICATOR) | LV_STATE_FOCUS_KEY);
+    lv_obj_add_event_cb(dropdown, [](lv_event_t* e) {
+        lv_obj_t* dd = lv_event_get_target_obj(e);
+        lv_obj_t* list = lv_dropdown_get_list(dd);
+        if (!list) return;
+        lv_obj_set_style_text_font(list, &fusionbeat_font_latin_12, LV_PART_MAIN);
+        lv_obj_set_style_text_font(list, &fusionbeat_font_latin_12, LV_PART_SELECTED);
+        lv_obj_set_style_text_line_space(list, 1, LV_PART_MAIN);
+        lv_obj_set_style_pad_all(list, 1, LV_PART_MAIN);
+        lv_obj_set_style_pad_ver(list, 1, LV_PART_SELECTED);
+        lv_obj_set_style_bg_color(list, lv_color_black(), LV_PART_MAIN);
+        lv_obj_set_style_text_color(list, lv_color_white(), LV_PART_MAIN);
+        lv_obj_set_style_bg_color(list, lv_color_white(), LV_PART_SELECTED);
+        lv_obj_set_style_text_color(list, lv_color_black(), LV_PART_SELECTED);
+        lv_obj_set_style_bg_color(list, lv_color_white(),
+                                  static_cast<lv_style_selector_t>(LV_PART_SELECTED) | LV_STATE_CHECKED);
+        lv_obj_set_style_text_color(list, lv_color_black(),
+                                  static_cast<lv_style_selector_t>(LV_PART_SELECTED) | LV_STATE_CHECKED);
+        lv_obj_set_style_max_height(list, 46, 0);
+        lv_obj_set_width(list, 244);
+    }, LV_EVENT_READY, nullptr);
+#else
     lv_obj_set_style_text_font(dropdown, &fusionbeat_font_latin_14,
                                LV_PART_MAIN);
     lv_obj_set_style_text_font(dropdown, &lv_font_montserrat_14,
                                LV_PART_INDICATOR);
+#endif
     lv_obj_t* list = lv_dropdown_get_list(dropdown);
     if (list) {
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        lv_obj_set_style_text_font(list, &fusionbeat_font_latin_12, LV_PART_MAIN);
+        lv_obj_set_style_max_height(list, 46, 0);
+#else
         lv_obj_set_style_text_font(list, &fusionbeat_font_latin_14,
                                    LV_PART_MAIN);
-        // The stock touch physics are pleasant on long pages, but on a compact
-        // 320 px settings screen they let a short list coast past its final
-        // option and expose an empty area.  Dropdowns should follow the finger
-        // exactly and stop at the first/last real row.
+        lv_obj_set_style_max_height(list, 190, 0);
+#endif
         lv_obj_set_scroll_elastic(list, false);
         lv_obj_set_scroll_momentum(list, false);
         lv_obj_set_scroll_chain_hor(list, false);
         lv_obj_set_scroll_chain_ver(list, false);
         lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_ACTIVE);
-        lv_obj_set_style_max_height(list, 190, 0);
     }
     return dropdown;
 }
-
 const char* translated(app::TextId id) {
     return lv_tr(app::textTag(id));
 }
@@ -3246,8 +3278,25 @@ void add_focus(lv_group_t* group, lv_obj_t* object) {
     if (!group || !object) return;
     lv_group_add_obj(group, object);
     lv_obj_set_scroll_on_focus(object, true);
-    // Encoder focus is a filled state, not a frame around the control. This
-    // remains clear on both themes and does not distort tightly packed grids.
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    // BT and DLNA rebuild their focus groups as devices come and go.
+    // Reuse the handler already installed on each persistent row.
+    for (uint32_t i = 0; i < lv_obj_get_event_count(object); ++i) {
+        if (lv_event_dsc_get_cb(lv_obj_get_event_dsc(object, i)) == encoder_focus_visual_cb)
+            return;
+    }
+    lv_obj_set_style_bg_color(object, lv_color_white(), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_text_color(object, lv_color_black(), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_bg_opa(object, LV_OPA_COVER, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_width(object, 0, LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_outline_opa(object, LV_OPA_TRANSP, LV_STATE_FOCUS_KEY);
+    const uint32_t child_count = lv_obj_get_child_count(object);
+    for (uint32_t index = 0; index < child_count; ++index) {
+        lv_obj_set_style_text_color(
+            lv_obj_get_child(object, static_cast<int32_t>(index)),
+            lv_color_black(), LV_STATE_USER_1);
+    }
+#else
     themed_background(object, ColorRole::Active, LV_STATE_FOCUS_KEY);
     themed_text(object, ColorRole::OnPrimary, LV_STATE_FOCUS_KEY);
     lv_obj_set_style_bg_opa(object, LV_OPA_COVER, LV_STATE_FOCUS_KEY);
@@ -3258,10 +3307,10 @@ void add_focus(lv_group_t* group, lv_obj_t* object) {
         themed_text(lv_obj_get_child(object, static_cast<int32_t>(index)),
                     ColorRole::OnPrimary, LV_STATE_USER_1);
     }
+#endif
     lv_obj_add_event_cb(object, encoder_focus_visual_cb,
                         LV_EVENT_STATE_CHANGED, nullptr);
 }
-
 void activate_encoder_group(lv_group_t* group) {
     if (!encoder_input || !group) return;
     lv_group_t* previous = lv_indev_get_group(encoder_input);
@@ -4100,7 +4149,7 @@ void select_playlist_tab(bool favorites) {
         active_page == app::ui_contract::PageId::Playlist;
     if (encoder_playlist_list_mode) encoder_navigation_mode = true;
     encoder_playlist_delta_pending = 0;
-    if (playlist_all_tab) {
+  if (playlist_all_tab) {
         if (second_tab_selected)
             lv_obj_remove_state(playlist_all_tab, LV_STATE_CHECKED);
         else lv_obj_add_state(playlist_all_tab, LV_STATE_CHECKED);
@@ -4111,7 +4160,21 @@ void select_playlist_tab(bool favorites) {
             lv_obj_add_state(playlist_favorites_tab, LV_STATE_CHECKED);
         else lv_obj_remove_state(playlist_favorites_tab, LV_STATE_CHECKED);
     }
-    const size_t count = active_playlist_count();
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    if (playlist_all_tab_label) {
+        lv_obj_set_style_text_color(playlist_all_tab_label,
+            second_tab_selected ? lv_color_white() : lv_color_black(), 0);
+    }
+    if (playlist_favorites_tab_label) {
+        lv_obj_set_style_text_color(playlist_favorites_tab_label,
+            second_tab_selected ? lv_color_black() : lv_color_white(), 0);
+    }
+#endif
+
+
+
+
+ const size_t count = active_playlist_count();
     if (playlist_status_label)
         lv_obj_set_hidden(playlist_status_label, count != 0);
     const bool empty_favorites = !dlna_browser &&
@@ -4541,9 +4604,13 @@ void draw_dlna_browser(lv_layer_t* layer, size_t total) {
     symbol.font = &lv_font_montserrat_14;
     symbol.text_local = true;
 
-    lv_draw_label_dsc_t label{};
+     lv_draw_label_dsc_t label{};
     lv_draw_label_dsc_init(&label);
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    label.font = &fusionbeat_font_latin_12;
+#else
     label.font = &fusionbeat_font_latin_14;
+#endif
     label.text_local = true;
     const int32_t line_height = lv_font_get_line_height(label.font);
 
@@ -4785,9 +4852,13 @@ void playlist_draw_cb(lv_event_t* event) {
     divider.opa = LV_OPA_30;
     divider.width = 1;
 
-    lv_draw_label_dsc_t label{};
+       lv_draw_label_dsc_t label{};
     lv_draw_label_dsc_init(&label);
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    label.font = &fusionbeat_font_latin_12;
+#else
     label.font = &fusionbeat_font_latin_14;
+#endif
     label.text_local = true;
 
     char name[kPlaylistNameCapacity]{};
@@ -5913,27 +5984,46 @@ void render_dlna_settings(bool force = false) {
         lv_obj_set_hidden(settings_dlna_rows[index], !visible);
         if (!visible) continue;
         char caption[152]{};
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        std::snprintf(caption, sizeof(caption), "%s",
+                      shown_dlna.servers[index].name);
+#else
         std::snprintf(caption, sizeof(caption), "%s\n%s",
                       shown_dlna.servers[index].name,
                       shown_dlna.servers[index].address);
+#endif
         lv_label_set_text(settings_dlna_labels[index], caption);
         if (shown_dlna.selected_server == index)
             lv_obj_add_state(settings_dlna_rows[index], LV_STATE_CHECKED);
         else
             lv_obj_remove_state(settings_dlna_rows[index], LV_STATE_CHECKED);
     }
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    lv_obj_set_height(settings_dlna_list,
+                      std::max<int32_t>(15, static_cast<int32_t>(shown_dlna.server_count) * 15));
+    lv_obj_set_scrollable(settings_dlna_list, false);
+#endif
 
-    if (active_settings_menu == SettingsMenuId::Dlna &&
+   if (active_settings_menu == SettingsMenuId::Dlna &&
         active_overlay == app::ui_contract::OverlayId::SettingsMenu) {
         lv_group_t* group = overlay_focus_groups[app::ui_contract::index(
             app::ui_contract::OverlayId::SettingsMenu)];
         lv_group_remove_all_objs(group);
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        add_focus(group, settings_menu_close);
+        add_focus(group, settings_menu_home);
+        add_focus(group, settings_dlna_scan);
+        for (size_t index = 0; index < shown_dlna.server_count; ++index)
+            add_focus(group, settings_dlna_rows[index]);
+        if (library_ready) add_focus(group, settings_dlna_open);
+#else
         lv_group_add_obj(group, settings_menu_close);
         lv_group_add_obj(group, settings_menu_home);
         lv_group_add_obj(group, settings_dlna_scan);
         for (size_t index = 0; index < shown_dlna.server_count; ++index)
             lv_group_add_obj(group, settings_dlna_rows[index]);
         if (library_ready) lv_group_add_obj(group, settings_dlna_open);
+#endif
     }
 }
 
@@ -6154,7 +6244,8 @@ void open_settings_menu(SettingsMenuId menu) {
         lv_obj_set_hidden(settings_restart, false);
         lv_group_add_obj(group, settings_restart);
         diagnostics_next_refresh_us = 0;
-    } else if (menu == SettingsMenuId::Dlna) {
+    } else
+if (menu == SettingsMenuId::Dlna) {
         lv_obj_set_hidden(settings_menu_message, true);
         lv_obj_set_hidden(settings_dlna_status, false);
         lv_obj_set_hidden(settings_dlna_scan, false);
@@ -6209,22 +6300,22 @@ void open_settings_menu(SettingsMenuId menu) {
             lv_obj_set_size(root, 256, 64);
             lv_obj_set_style_pad_all(root, 1, 0);
             lv_obj_t* header = lv_obj_get_child(root, 0);
-            if (header) lv_obj_set_size(header, 254, 16);
+            if (header) lv_obj_set_size(header, 254, 15);
         }
-        if (settings_menu_close) lv_obj_set_size(settings_menu_close, 22, 16);
+        if (settings_menu_close) lv_obj_set_size(settings_menu_close, 22, 15);
         if (settings_menu_home) {
-            lv_obj_set_size(settings_menu_home, 22, 16);
+            lv_obj_set_size(settings_menu_home, 22, 15);
             lv_obj_align(settings_menu_home, LV_ALIGN_LEFT_MID, 24, 0);
         }
         if (settings_menu_title) {
-            lv_obj_set_size(settings_menu_title, 150, 16);
+            lv_obj_set_size(settings_menu_title, 150, 15);
             lv_obj_set_style_text_font(settings_menu_title, &fusionbeat_font_latin_12, 0);
         }
-       lv_obj_set_size(settings_menu_card, 254, 44);
+   lv_obj_set_size(settings_menu_card, 254, 46);
         lv_obj_set_pos(settings_menu_card, 0, 16);
         lv_obj_set_style_bg_color(settings_menu_card, lv_color_black(), 0);
-        lv_obj_set_style_pad_all(settings_menu_card, 2, 0);
-        lv_obj_set_style_pad_row(settings_menu_card, 3, 0);
+        lv_obj_set_style_pad_all(settings_menu_card, 1, 0);
+        lv_obj_set_style_pad_row(settings_menu_card, 1, 0);
         lv_obj_set_flex_flow(settings_menu_card, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_scrollable(settings_menu_card, true);
         lv_obj_set_scroll_dir(settings_menu_card, LV_DIR_VER);
@@ -6240,27 +6331,67 @@ void open_settings_menu(SettingsMenuId menu) {
                 lv_obj_set_height(child, LV_SIZE_CONTENT);
                 lv_obj_set_style_text_color(child, lv_color_white(), 0);
             } else if (lv_obj_check_type(child, &lv_switch_class)) {
-                lv_obj_set_size(child, 40, 18);
+                lv_obj_set_size(child, 30, 14);
             } else if (lv_obj_check_type(child, &lv_slider_class)) {
-                lv_obj_set_size(child, 236, 10);
-           } else if (child == settings_network_list || child == settings_dlna_list) {
-                lv_obj_set_size(child, 242, 30);
+                lv_obj_set_size(child, 236, 8);
+            } else if (child == settings_network_list || child == settings_dlna_list) {
+                lv_obj_set_size(child, 242, 44);
+                lv_obj_set_style_bg_color(child, lv_color_black(), 0);
+                lv_obj_set_style_pad_all(child, 0, 0);
             } else {
-                lv_obj_set_height(child, 22);
+                lv_obj_set_height(child, 14);
             }
         }
-        if (settings_weather_keyboard) {
-            lv_obj_set_size(settings_weather_keyboard, 256, 48);
+ if (menu == SettingsMenuId::Dlna) {
+            if (settings_dlna_status) lv_obj_set_hidden(settings_dlna_status, true);
+            if (settings_dlna_hint) lv_obj_set_hidden(settings_dlna_hint, true);
+            if (settings_dlna_list) {
+                lv_obj_set_size(settings_dlna_list, 244, 30);
+                lv_obj_set_layout(settings_dlna_list, LV_LAYOUT_NONE);
+                lv_obj_set_scrollable(settings_dlna_list, true);
+                lv_obj_set_scroll_dir(settings_dlna_list, LV_DIR_VER);
+            }
+        }
+        for (size_t idx = 0; idx < net::DlnaService::kMaximumServers; ++idx) {
+            if (!settings_dlna_rows[idx]) continue;
+            lv_obj_set_size(settings_dlna_rows[idx], 238, 14);
+            lv_obj_set_pos(settings_dlna_rows[idx], 0, static_cast<int32_t>(idx * 15));
+            lv_obj_set_style_bg_color(settings_dlna_rows[idx], lv_color_black(), 0);
+            lv_obj_set_style_bg_color(settings_dlna_rows[idx], lv_color_white(), LV_STATE_FOCUS_KEY);
+            if (settings_dlna_labels[idx]) {
+                lv_obj_set_size(settings_dlna_labels[idx], 230, 13);
+                lv_obj_set_style_text_font(settings_dlna_labels[idx], &fusionbeat_font_latin_12, 0);
+                lv_obj_set_style_text_color(settings_dlna_labels[idx], lv_color_white(), 0);
+                lv_obj_set_style_text_color(settings_dlna_labels[idx], lv_color_black(), LV_STATE_USER_1);
+            }
+        }
+        for (size_t idx = 0; idx < std::size(settings_network_rows); ++idx) {
+            if (!settings_network_rows[idx]) continue;
+            lv_obj_set_size(settings_network_rows[idx], 238, 14);
+            lv_obj_set_pos(settings_network_rows[idx], 0, static_cast<int32_t>(idx * 15));
+            lv_obj_set_style_bg_color(settings_network_rows[idx], lv_color_black(), 0);
+            if (settings_network_labels[idx]) {
+                lv_obj_set_size(settings_network_labels[idx], 204, 13);
+                lv_obj_set_style_text_font(settings_network_labels[idx], &fusionbeat_font_latin_12, 0);
+                lv_obj_set_style_text_color(settings_network_labels[idx], lv_color_white(), 0);
+            }
+            if (settings_network_forget_buttons[idx]) {
+                lv_obj_set_size(settings_network_forget_buttons[idx], 24, 13);
+            }
+        }
+
+ if (settings_weather_keyboard) {
+            lv_obj_set_size(settings_weather_keyboard, 256, 46);
             lv_obj_align(settings_weather_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
         }
         if (settings_clock_keyboard) {
-            lv_obj_set_size(settings_clock_keyboard, 256, 48);
+            lv_obj_set_size(settings_clock_keyboard, 256, 46);
             lv_obj_align(settings_clock_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
         }
         lv_obj_scroll_to_y(settings_menu_card, 0, LV_ANIM_OFF);
     }
 #endif
-    show_overlay(app::ui_contract::OverlayId::SettingsMenu);
+ show_overlay(app::ui_contract::OverlayId::SettingsMenu);
     if (menu == SettingsMenuId::Diagnostics) refresh_diagnostics(true);
 }
 
@@ -7173,31 +7304,31 @@ void build_alarm_screen() {
 
     lv_obj_t* header = lv_obj_create(root);
     lv_obj_remove_style_all(header);
-    lv_obj_set_size(header, 254, 16);
+    lv_obj_set_size(header, 254, 15);
     lv_obj_set_pos(header, 0, 0);
-    lv_obj_t* back_btn = make_icon_button(header, LV_SYMBOL_LEFT, 22, 16,
+    lv_obj_t* back_btn = make_icon_button(header, LV_SYMBOL_LEFT, 22, 15,
         app::ui_contract::ControlId::Back, app::ui_contract::ActionId::Back, group);
     lv_obj_set_pos(back_btn, 0, 0);
     style_header_button(back_btn);
     lv_obj_t* heading = make_translated_label(header, app::TextId::AlarmHeader, ColorRole::Accent);
-    lv_obj_set_size(heading, 180, 16);
+    lv_obj_set_size(heading, 180, 15);
     lv_obj_set_pos(heading, 24, 0);
     lv_obj_set_style_text_font(heading, &fusionbeat_font_latin_12, 0);
     lv_obj_set_style_text_align(heading, LV_TEXT_ALIGN_CENTER, 0);
 
     lv_obj_t* content = lv_obj_create(root);
-    lv_obj_set_size(content, 254, 44);
+    lv_obj_set_size(content, 254, 46);
     lv_obj_set_pos(content, 0, 16);
     lv_obj_set_style_bg_color(content, lv_color_black(), 0);
     lv_obj_set_style_border_width(content, 0, 0);
-    lv_obj_set_style_pad_all(content, 2, 0);
-    lv_obj_set_style_pad_row(content, 3, 0);
+    lv_obj_set_style_pad_all(content, 1, 0);
+    lv_obj_set_style_pad_row(content, 2, 0);
     lv_obj_set_flex_flow(content, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(content, LV_DIR_VER);
 
     for (size_t index = 0; index < app::kAlarmCount; ++index) {
         lv_obj_t* button = lv_button_create(content);
-        lv_obj_set_size(button, 242, 18);
+        lv_obj_set_size(button, 242, 14);
         lv_obj_set_style_bg_color(button, lv_color_black(), 0);
         lv_obj_set_style_bg_color(button, lv_color_white(), LV_STATE_CHECKED);
         lv_obj_set_style_border_color(button, lv_color_make(80, 80, 80), 0);
@@ -7215,7 +7346,7 @@ void build_alarm_screen() {
     lv_obj_t* en_lbl = make_translated_label(content, app::TextId::AlarmEnabledLabel, ColorRole::Text);
     lv_obj_set_style_text_font(en_lbl, &fusionbeat_font_latin_12, 0);
     alarm_enabled_switch = lv_switch_create(content);
-    lv_obj_set_size(alarm_enabled_switch, 40, 18);
+    lv_obj_set_size(alarm_enabled_switch, 30, 14);
     add_focus(group, alarm_enabled_switch);
 
     char hours[72]{};
@@ -7225,13 +7356,15 @@ void build_alarm_screen() {
     for (unsigned v = 0; v < 60; ++v) mu += static_cast<size_t>(std::snprintf(minutes + mu, sizeof(minutes) - mu, "%s%02u", v ? "\n" : "", v));
 
     alarm_hour_dropdown = make_stable_dropdown(content);
-    lv_obj_set_size(alarm_hour_dropdown, 242, 22);
+    lv_obj_set_size(alarm_hour_dropdown, 242, 16);
+    lv_obj_set_style_pad_all(alarm_hour_dropdown, 1, 0);
     lv_obj_set_style_text_font(alarm_hour_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
     lv_dropdown_set_options(alarm_hour_dropdown, hours);
     add_focus(group, alarm_hour_dropdown);
 
     alarm_minute_dropdown = make_stable_dropdown(content);
-    lv_obj_set_size(alarm_minute_dropdown, 242, 22);
+    lv_obj_set_size(alarm_minute_dropdown, 242, 16);
+    lv_obj_set_style_pad_all(alarm_minute_dropdown, 1, 0);
     lv_obj_set_style_text_font(alarm_minute_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
     lv_dropdown_set_options(alarm_minute_dropdown, minutes);
     add_focus(group, alarm_minute_dropdown);
@@ -7243,7 +7376,7 @@ void build_alarm_screen() {
         app::TextId::AlarmWeekdaySunday};
     for (size_t day = 0; day < 7; ++day) {
         lv_obj_t* button = lv_button_create(content);
-        lv_obj_set_size(button, 242, 18);
+        lv_obj_set_size(button, 242, 14);
         lv_obj_set_style_bg_color(button, lv_color_black(), 0);
         lv_obj_set_style_bg_color(button, lv_color_white(), LV_STATE_CHECKED);
         lv_obj_set_style_border_color(button, lv_color_make(80, 80, 80), 0);
@@ -7258,38 +7391,42 @@ void build_alarm_screen() {
     }
 
     alarm_source_dropdown = make_stable_dropdown(content);
-    lv_obj_set_size(alarm_source_dropdown, 242, 22);
+    lv_obj_set_size(alarm_source_dropdown, 242, 16);
+    lv_obj_set_style_pad_all(alarm_source_dropdown, 1, 0);
     lv_obj_set_style_text_font(alarm_source_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
     add_focus(group, alarm_source_dropdown);
 
     alarm_volume_value = make_label(content, "35%", ColorRole::Text);
     lv_obj_set_style_text_font(alarm_volume_value, &fusionbeat_font_latin_12, 0);
     alarm_volume_slider = lv_slider_create(content);
-    lv_obj_set_size(alarm_volume_slider, 236, 10);
+    lv_obj_set_size(alarm_volume_slider, 236, 8);
     lv_slider_set_range(alarm_volume_slider, 0, 100);
     lv_obj_add_event_cb(alarm_volume_slider, alarm_volume_cb, LV_EVENT_VALUE_CHANGED, nullptr);
     add_focus(group, alarm_volume_slider);
 
     alarm_fade_dropdown = make_stable_dropdown(content);
-    lv_obj_set_size(alarm_fade_dropdown, 242, 22);
+    lv_obj_set_size(alarm_fade_dropdown, 242, 16);
+    lv_obj_set_style_pad_all(alarm_fade_dropdown, 1, 0);
     lv_obj_set_style_text_font(alarm_fade_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
     lv_dropdown_set_options(alarm_fade_dropdown, "0 s\n30 s\n60 s\n120 s\n300 s");
     add_focus(group, alarm_fade_dropdown);
 
     alarm_snooze_dropdown = make_stable_dropdown(content);
-    lv_obj_set_size(alarm_snooze_dropdown, 242, 22);
+    lv_obj_set_size(alarm_snooze_dropdown, 242, 16);
+    lv_obj_set_style_pad_all(alarm_snooze_dropdown, 1, 0);
     lv_obj_set_style_text_font(alarm_snooze_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
     lv_dropdown_set_options(alarm_snooze_dropdown, "5 min\n10 min\n15 min\n30 min");
     add_focus(group, alarm_snooze_dropdown);
 
     alarm_duration_dropdown = make_stable_dropdown(content);
-    lv_obj_set_size(alarm_duration_dropdown, 242, 22);
+    lv_obj_set_size(alarm_duration_dropdown, 242, 16);
+    lv_obj_set_style_pad_all(alarm_duration_dropdown, 1, 0);
     lv_obj_set_style_text_font(alarm_duration_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
     lv_dropdown_set_options(alarm_duration_dropdown, "15 min\n30 min\n60 min\n90 min\n120 min");
     add_focus(group, alarm_duration_dropdown);
 
     alarm_save_button = lv_button_create(content);
-    lv_obj_set_size(alarm_save_button, 242, 20);
+    lv_obj_set_size(alarm_save_button, 242, 16);
     themed_background(alarm_save_button, ColorRole::Primary);
     lv_obj_add_event_cb(alarm_save_button, alarm_save_cb, LV_EVENT_CLICKED, nullptr);
     lv_obj_t* save_lbl = make_translated_label(alarm_save_button, app::TextId::BluetoothAliasSave, ColorRole::OnPrimary);
@@ -7563,20 +7700,20 @@ void build_skeleton_pages() {
     lv_obj_set_style_text_font(eq_title, &fusionbeat_font_latin_12, 0);
     lv_obj_set_style_text_align(eq_title, LV_TEXT_ALIGN_CENTER, 0);
 
-    lv_obj_t* eq_list = lv_obj_create(root);
+  lv_obj_t* eq_list = lv_obj_create(root);
     lv_obj_set_size(eq_list, 254, 46);
     lv_obj_set_pos(eq_list, 0, 16);
     lv_obj_set_style_bg_color(eq_list, lv_color_black(), 0);
     lv_obj_set_style_border_width(eq_list, 0, 0);
     lv_obj_set_style_pad_all(eq_list, 1, 0);
-    lv_obj_set_style_pad_row(eq_list, 3, 0);
+    lv_obj_set_style_pad_row(eq_list, 1, 0);
     lv_obj_set_flex_flow(eq_list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(eq_list, LV_DIR_VER);
 
     equalizer_preset_dropdown = make_stable_dropdown(eq_list);
-    lv_obj_set_size(equalizer_preset_dropdown, 244, 20);
+    lv_obj_set_size(equalizer_preset_dropdown, 244, 15);
     lv_obj_set_style_text_font(equalizer_preset_dropdown, &fusionbeat_font_latin_12, LV_PART_MAIN);
-    lv_obj_set_style_pad_all(equalizer_preset_dropdown, 2, 0);
+    lv_obj_set_style_pad_all(equalizer_preset_dropdown, 1, 0);
     lv_obj_add_event_cb(equalizer_preset_dropdown, equalizer_preset_changed_cb, LV_EVENT_VALUE_CHANGED, nullptr);
     bind_control(app::ui_contract::ControlId::EqualizerPreset, equalizer_preset_dropdown);
     add_focus(eq_grp, equalizer_preset_dropdown);
@@ -7593,31 +7730,35 @@ void build_skeleton_pages() {
     for (size_t b = 0; b < app::kEqualizerBandCount; ++b) {
         lv_obj_t* row = lv_obj_create(eq_list);
         lv_obj_remove_style_all(row);
-        lv_obj_set_size(row, 244, 18);
+        lv_obj_set_size(row, 244, 14);
         lv_obj_set_scrollable(row, false);
 
         lv_obj_t* nm = make_label(row, kEqNames[b], ColorRole::Text);
-        lv_obj_set_size(nm, 44, 14);
-        lv_obj_set_pos(nm, 0, 2);
+        lv_obj_set_size(nm, 44, 13);
+        lv_obj_set_pos(nm, 0, 1);
         lv_obj_set_style_text_color(nm, lv_color_white(), 0);
         lv_obj_set_style_text_font(nm, &fusionbeat_font_latin_12, 0);
 
         equalizer_sliders[b] = lv_slider_create(row);
-        lv_obj_set_size(equalizer_sliders[b], 136, 8);
-        lv_obj_set_pos(equalizer_sliders[b], 46, 5);
+        lv_obj_set_size(equalizer_sliders[b], 136, 7);
+        lv_obj_set_pos(equalizer_sliders[b], 46, 4);
         lv_slider_set_range(equalizer_sliders[b], -12, 12);
         lv_obj_add_event_cb(equalizer_sliders[b], equalizer_band_changed_cb, LV_EVENT_VALUE_CHANGED, reinterpret_cast<void*>(b));
         bind_control(kEqCtrls[b], equalizer_sliders[b]);
         add_focus(eq_grp, equalizer_sliders[b]);
 
         equalizer_value_labels[b] = make_label(row, "0 dB", ColorRole::Text);
-        lv_obj_set_size(equalizer_value_labels[b], 54, 14);
-        lv_obj_set_pos(equalizer_value_labels[b], 188, 2);
+        lv_obj_set_size(equalizer_value_labels[b], 54, 13);
+        lv_obj_set_pos(equalizer_value_labels[b], 188, 1);
         lv_obj_set_style_text_color(equalizer_value_labels[b], lv_color_white(), 0);
         lv_obj_set_style_text_font(equalizer_value_labels[b], &fusionbeat_font_latin_12, 0);
         lv_obj_set_style_text_align(equalizer_value_labels[b], LV_TEXT_ALIGN_RIGHT, 0);
     }
-    refresh_equalizer_controls();
+
+
+
+
+  refresh_equalizer_controls();
 
 #else
     lv_obj_t* content = create_page_shell(PageId::Equalizer,
@@ -7856,6 +7997,7 @@ void render_bluetooth_settings() {
         lv_obj_set_hidden(bluetooth_paired_list, !source_role);
     }
 
+#if !defined(FUSIONBEAT_DISPLAY_SSD1322)
     if (bluetooth_settings_status) {
         lv_obj_set_pos(bluetooth_settings_status,
                        kSmallLandscape ? 4 : 12,
@@ -7884,6 +8026,11 @@ void render_bluetooth_settings() {
         set_translated_label(bluetooth_paired_heading,
                              app::TextId::BluetoothDevices);
     }
+#else
+    if (bluetooth_scan_button) {
+        lv_obj_set_hidden(bluetooth_scan_button, !source_role);
+    }
+#endif
     if (sink_role && bluetooth_alias_input &&
         (!bluetooth_keyboard || lv_obj_is_hidden(bluetooth_keyboard))) {
         lv_textarea_set_text(bluetooth_alias_input, shown_bluetooth_alias);
@@ -7970,10 +8117,12 @@ void render_bluetooth_settings() {
         }
     }
 
-    // Position every visible device explicitly.  LVGL's flex layout can leave
-    // preallocated hidden rows at the same coordinate when scan events unhide
-    // several of them in quick succession, making later results overwrite the
-    // first one.  Paired devices stay first, followed by unique scan results.
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    constexpr lv_coord_t kBtRowPitch = 15;
+#else
+    constexpr lv_coord_t kBtRowPitch =
+        kBluetoothDeviceRowHeight + kBluetoothDeviceRowGap;
+#endif
     size_t visible_row_count = 0;
     for (size_t index = 0; index < kBluetoothPairedDeviceLimit; ++index) {
         const bool visible = source_role &&
@@ -7984,12 +8133,14 @@ void render_bluetooth_settings() {
         }
         if (!visible) continue;
         lv_obj_set_pos(bluetooth_pair_rows[index], 0,
-                       static_cast<lv_coord_t>(
-                           visible_row_count *
-                           (kBluetoothDeviceRowHeight +
-                            kBluetoothDeviceRowGap)));
+                       static_cast<lv_coord_t>(visible_row_count * kBtRowPitch));
         ++visible_row_count;
         char row[112]{};
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        std::snprintf(row, sizeof(row), "%s%s",
+                      shown_bluetooth_paired[index].name,
+                      shown_bluetooth_paired[index].connected ? " *" : "");
+#else
         if (shown_bluetooth_paired[index].connected) {
             std::snprintf(row, sizeof(row), "%s · %s\n%s",
                           shown_bluetooth_paired[index].name,
@@ -8000,7 +8151,12 @@ void render_bluetooth_settings() {
                           shown_bluetooth_paired[index].name,
                           shown_bluetooth_paired[index].address);
         }
+#endif
         lv_label_set_text(bluetooth_pair_labels[index], row);
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        // The entire OLED row is the action. It has no separate buttons.
+        lv_obj_set_state(bluetooth_pair_rows[index], LV_STATE_DISABLED, !device_actions_enabled);
+#else
         lv_label_set_text(bluetooth_pair_connect_labels[index],
                           shown_bluetooth_paired[index].connected
                               ? LV_SYMBOL_CLOSE
@@ -8021,6 +8177,7 @@ void render_bluetooth_settings() {
             lv_obj_add_state(bluetooth_pair_connect_buttons[index],
                              LV_STATE_DISABLED);
         }
+#endif
     }
 
     for (size_t index = 0; index < kBluetoothScanDeviceLimit; ++index) {
@@ -8044,18 +8201,29 @@ void render_bluetooth_settings() {
         }
         if (!visible) continue;
         lv_obj_set_pos(bluetooth_scan_rows[index], 0,
-                       static_cast<lv_coord_t>(
-                           visible_row_count *
-                           (kBluetoothDeviceRowHeight +
-                            kBluetoothDeviceRowGap)));
+                       static_cast<lv_coord_t>(visible_row_count * kBtRowPitch));
         ++visible_row_count;
         char row[112]{};
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        std::snprintf(row, sizeof(row), "%s (%d dBm)",
+                      shown_bluetooth_scanned[index].name,
+                      static_cast<int>(shown_bluetooth_scanned[index].rssi_dbm));
+#else
         std::snprintf(row, sizeof(row), "%s · %d dBm\n%s",
                       shown_bluetooth_scanned[index].name,
                       static_cast<int>(shown_bluetooth_scanned[index].rssi_dbm),
                       shown_bluetooth_scanned[index].address);
+#endif
         lv_label_set_text(bluetooth_scan_labels[index], row);
-        if (device_actions_enabled) {
+
+
+
+
+
+
+
+
+  if (device_actions_enabled) {
             lv_obj_remove_state(bluetooth_scan_connect_buttons[index],
                                 LV_STATE_DISABLED);
         } else {
@@ -8063,16 +8231,48 @@ void render_bluetooth_settings() {
                              LV_STATE_DISABLED);
         }
     }
-    if (bluetooth_no_paired_label) {
+  if (bluetooth_no_paired_label) {
         lv_obj_set_hidden(bluetooth_no_paired_label,
                           !source_role || visible_row_count != 0 ||
                               shown_bluetooth_scanning);
         set_translated_label(bluetooth_no_paired_label,
                              app::TextId::BluetoothNoDevices);
     }
-    if (bluetooth_paired_list) lv_obj_update_layout(bluetooth_paired_list);
+    if (bluetooth_paired_list) {
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        lv_obj_set_height(bluetooth_paired_list,
+                          std::max<int32_t>(16, static_cast<int32_t>(visible_row_count) * 15));
+        lv_obj_set_scrollable(bluetooth_paired_list, false);
+        if (lv_group_t* bt_grp = overlay_focus_groups[app::ui_contract::index(
+                app::ui_contract::OverlayId::BluetoothSettings)]) {
+            lv_obj_t* prev_focused = lv_group_get_focused(bt_grp);
+            lv_group_remove_all_objs(bt_grp);
+            lv_obj_t* hdr = lv_obj_get_child(bluetooth_settings_overlay, 0);
+            if (hdr && lv_obj_get_child_count(hdr) > 0) {
+                add_focus(bt_grp, lv_obj_get_child(hdr, 0));
+            }
+            if (bluetooth_refresh_button && !lv_obj_is_hidden(bluetooth_refresh_button))
+                add_focus(bt_grp, bluetooth_refresh_button);
+            if (bluetooth_scan_button && !lv_obj_is_hidden(bluetooth_scan_button))
+                add_focus(bt_grp, bluetooth_scan_button);
+            for (size_t idx = 0; idx < kBluetoothPairedDeviceLimit; ++idx) {
+                if (bluetooth_pair_rows[idx] && !lv_obj_is_hidden(bluetooth_pair_rows[idx])) {
+                    add_focus(bt_grp, bluetooth_pair_rows[idx]);
+                }
+            }
+            for (size_t idx = 0; idx < kBluetoothScanDeviceLimit; ++idx) {
+                if (bluetooth_scan_rows[idx] && !lv_obj_is_hidden(bluetooth_scan_rows[idx])) {
+                    add_focus(bt_grp, bluetooth_scan_connect_buttons[idx]);
+                }
+            }
+            if (prev_focused && lv_obj_is_valid(prev_focused) && !lv_obj_is_hidden(prev_focused)) {
+                lv_group_focus_obj(prev_focused);
+            }
+        }
+#endif
+        lv_obj_update_layout(bluetooth_paired_list);
+    }
 }
-
 void bluetooth_alias_keyboard_hide() {
     if (!bluetooth_keyboard) return;
     leave_keyboard(bluetooth_keyboard);
@@ -8234,7 +8434,7 @@ void build_bluetooth_settings_overlay() {
     lv_obj_set_style_bg_color(card, lv_color_black(), 0);
     lv_obj_set_style_border_width(card, 0, 0);
     lv_obj_set_style_pad_all(card, 1, 0);
-    lv_obj_set_style_pad_row(card, 2, 0);
+    lv_obj_set_style_pad_row(card, 1, 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(card, LV_DIR_VER);
 
@@ -8247,83 +8447,96 @@ void build_bluetooth_settings_overlay() {
     lv_obj_set_width(bluetooth_settings_status, 244);
     lv_obj_set_style_text_font(bluetooth_settings_status, &fusionbeat_font_latin_12, 0);
 
-    bluetooth_refresh_button = lv_button_create(card);
-    lv_obj_set_size(bluetooth_refresh_button, 244, 18);
-    themed_background(bluetooth_refresh_button, ColorRole::Primary);
+ bluetooth_refresh_button = lv_button_create(card);
+    lv_obj_set_size(bluetooth_refresh_button, 244, 14);
+    lv_obj_set_style_bg_color(bluetooth_refresh_button, lv_color_black(), 0);
+    lv_obj_set_style_border_color(bluetooth_refresh_button, lv_color_make(80, 80, 80), 0);
+    lv_obj_set_style_border_width(bluetooth_refresh_button, 1, 0);
     lv_obj_add_event_cb(bluetooth_refresh_button, bluetooth_refresh_cb, LV_EVENT_CLICKED, nullptr);
-    add_focus(group, bluetooth_refresh_button);
-    lv_obj_t* r_lbl = make_translated_label(bluetooth_refresh_button, app::TextId::BluetoothRefresh, ColorRole::OnPrimary);
+    lv_obj_t* r_lbl = make_translated_label(bluetooth_refresh_button, app::TextId::BluetoothRefresh, ColorRole::Text);
+    lv_obj_set_style_text_color(r_lbl, lv_color_white(), 0);
     lv_obj_set_style_text_font(r_lbl, &fusionbeat_font_latin_12, 0);
     lv_obj_center(r_lbl);
+    add_focus(group, bluetooth_refresh_button);
 
     bluetooth_scan_button = lv_button_create(card);
-    lv_obj_set_size(bluetooth_scan_button, 244, 18);
-    themed_background(bluetooth_scan_button, ColorRole::Accent);
+    lv_obj_set_size(bluetooth_scan_button, 244, 14);
+    lv_obj_set_style_bg_color(bluetooth_scan_button, lv_color_black(), 0);
+    lv_obj_set_style_border_color(bluetooth_scan_button, lv_color_make(80, 80, 80), 0);
+    lv_obj_set_style_border_width(bluetooth_scan_button, 1, 0);
     lv_obj_add_event_cb(bluetooth_scan_button, bluetooth_scan_cb, LV_EVENT_CLICKED, nullptr);
-    add_focus(group, bluetooth_scan_button);
-    lv_obj_t* s_lbl = make_translated_label(bluetooth_scan_button, app::TextId::BluetoothScan, ColorRole::OnPrimary);
+    lv_obj_t* s_lbl = make_translated_label(bluetooth_scan_button, app::TextId::BluetoothScan, ColorRole::Text);
+    lv_obj_set_style_text_color(s_lbl, lv_color_white(), 0);
     lv_obj_set_style_text_font(s_lbl, &fusionbeat_font_latin_12, 0);
     lv_obj_center(s_lbl);
+    add_focus(group, bluetooth_scan_button);
 
     bluetooth_paired_list = lv_obj_create(card);
-    lv_obj_set_size(bluetooth_paired_list, 244, 42);
+    lv_obj_set_size(bluetooth_paired_list, 244, 45);
     lv_obj_set_style_bg_color(bluetooth_paired_list, lv_color_black(), 0);
     lv_obj_set_style_border_width(bluetooth_paired_list, 0, 0);
     lv_obj_set_style_pad_all(bluetooth_paired_list, 0, 0);
     lv_obj_set_layout(bluetooth_paired_list, LV_LAYOUT_NONE);
     lv_obj_set_scroll_dir(bluetooth_paired_list, LV_DIR_VER);
 
-    for (size_t index = 0; index < kBluetoothScanDeviceLimit; ++index) {
-        bluetooth_scan_rows[index] = lv_obj_create(bluetooth_paired_list);
-        lv_obj_set_size(bluetooth_scan_rows[index], 240, 26);
+  for (size_t index = 0; index < kBluetoothScanDeviceLimit; ++index) {
+        bluetooth_scan_rows[index] = lv_button_create(bluetooth_paired_list);
+        lv_obj_set_size(bluetooth_scan_rows[index], 244, 15);
         lv_obj_set_style_bg_color(bluetooth_scan_rows[index], lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(bluetooth_scan_rows[index], LV_OPA_COVER, 0);
         lv_obj_set_style_border_color(bluetooth_scan_rows[index], lv_color_make(80, 80, 80), 0);
         lv_obj_set_style_border_width(bluetooth_scan_rows[index], 1, 0);
-        lv_obj_set_style_pad_all(bluetooth_scan_rows[index], 1, 0);
-        bluetooth_scan_labels[index] = make_label(bluetooth_scan_rows[index], "", ColorRole::Text);
-        lv_obj_set_size(bluetooth_scan_labels[index], 204, 22);
+        lv_obj_set_style_radius(bluetooth_scan_rows[index], 2, 0);
+        lv_obj_set_style_pad_all(bluetooth_scan_rows[index], 0, 0);
+        lv_obj_add_event_cb(bluetooth_scan_rows[index], bluetooth_scan_connect_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
+
+        bluetooth_scan_labels[index] = lv_label_create(bluetooth_scan_rows[index]);
+        lv_label_set_text(bluetooth_scan_labels[index], "");
+        lv_obj_set_width(bluetooth_scan_labels[index], 234);
         lv_obj_set_style_text_color(bluetooth_scan_labels[index], lv_color_white(), 0);
+        lv_obj_set_style_text_color(bluetooth_scan_labels[index], lv_color_black(), LV_STATE_USER_1);
         lv_obj_set_style_text_font(bluetooth_scan_labels[index], &fusionbeat_font_latin_12, 0);
-        bluetooth_scan_connect_buttons[index] = lv_button_create(bluetooth_scan_rows[index]);
-        lv_obj_set_size(bluetooth_scan_connect_buttons[index], 26, 20);
-        lv_obj_align(bluetooth_scan_connect_buttons[index], LV_ALIGN_RIGHT_MID, -1, 0);
-        lv_obj_add_event_cb(bluetooth_scan_connect_buttons[index], bluetooth_scan_connect_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
-        add_focus(group, bluetooth_scan_connect_buttons[index]);
+        lv_label_set_long_mode(bluetooth_scan_labels[index], LV_LABEL_LONG_DOT);
+        lv_obj_align(bluetooth_scan_labels[index], LV_ALIGN_LEFT_MID, 4, 0);
+
+        bluetooth_scan_connect_buttons[index] = bluetooth_scan_rows[index];
+        add_focus(group, bluetooth_scan_rows[index]);
         lv_obj_set_hidden(bluetooth_scan_rows[index], true);
     }
     for (size_t index = 0; index < kBluetoothPairedDeviceLimit; ++index) {
-        bluetooth_pair_rows[index] = lv_obj_create(bluetooth_paired_list);
-        lv_obj_set_size(bluetooth_pair_rows[index], 240, 26);
+        bluetooth_pair_rows[index] = lv_button_create(bluetooth_paired_list);
+        lv_obj_set_size(bluetooth_pair_rows[index], 244, 15);
         lv_obj_set_style_bg_color(bluetooth_pair_rows[index], lv_color_black(), 0);
+        lv_obj_set_style_bg_opa(bluetooth_pair_rows[index], LV_OPA_COVER, 0);
         lv_obj_set_style_border_color(bluetooth_pair_rows[index], lv_color_make(80, 80, 80), 0);
         lv_obj_set_style_border_width(bluetooth_pair_rows[index], 1, 0);
-        lv_obj_set_style_pad_all(bluetooth_pair_rows[index], 1, 0);
-        lv_obj_set_clickable(bluetooth_pair_rows[index], true);
+        lv_obj_set_style_radius(bluetooth_pair_rows[index], 2, 0);
+        lv_obj_set_style_pad_all(bluetooth_pair_rows[index], 0, 0);
         lv_obj_add_event_cb(bluetooth_pair_rows[index], bluetooth_paired_activate_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
-        add_focus(group, bluetooth_pair_rows[index]);
-        bluetooth_pair_labels[index] = make_label(bluetooth_pair_rows[index], "", ColorRole::Text);
-        lv_obj_set_size(bluetooth_pair_labels[index], 176, 22);
+
+        bluetooth_pair_labels[index] = lv_label_create(bluetooth_pair_rows[index]);
+        lv_label_set_text(bluetooth_pair_labels[index], "");
+        lv_obj_set_width(bluetooth_pair_labels[index], 234);
         lv_obj_set_style_text_color(bluetooth_pair_labels[index], lv_color_white(), 0);
+        lv_obj_set_style_text_color(bluetooth_pair_labels[index], lv_color_black(), LV_STATE_USER_1);
         lv_obj_set_style_text_font(bluetooth_pair_labels[index], &fusionbeat_font_latin_12, 0);
-        bluetooth_pair_connect_buttons[index] = lv_button_create(bluetooth_pair_rows[index]);
-        lv_obj_set_size(bluetooth_pair_connect_buttons[index], 24, 20);
-        lv_obj_align(bluetooth_pair_connect_buttons[index], LV_ALIGN_RIGHT_MID, -28, 0);
-        lv_obj_add_event_cb(bluetooth_pair_connect_buttons[index], bluetooth_paired_activate_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
-        add_focus(group, bluetooth_pair_connect_buttons[index]);
-        bluetooth_pair_connect_labels[index] = make_label(bluetooth_pair_connect_buttons[index], LV_SYMBOL_BLUETOOTH, ColorRole::Text);
-        lv_obj_center(bluetooth_pair_connect_labels[index]);
-        bluetooth_forget_buttons[index] = lv_button_create(bluetooth_pair_rows[index]);
-        lv_obj_set_size(bluetooth_forget_buttons[index], 24, 20);
-        lv_obj_align(bluetooth_forget_buttons[index], LV_ALIGN_RIGHT_MID, -1, 0);
-        lv_obj_add_event_cb(bluetooth_forget_buttons[index], bluetooth_forget_cb, LV_EVENT_CLICKED, reinterpret_cast<void*>(index));
-        add_focus(group, bluetooth_forget_buttons[index]);
+        lv_label_set_long_mode(bluetooth_pair_labels[index], LV_LABEL_LONG_DOT);
+        lv_obj_align(bluetooth_pair_labels[index], LV_ALIGN_LEFT_MID, 4, 0);
+
+        add_focus(group, bluetooth_pair_rows[index]);
         lv_obj_set_hidden(bluetooth_pair_rows[index], true);
     }
-    bluetooth_no_paired_label = make_translated_label(bluetooth_paired_list, app::TextId::BluetoothNoDevices, ColorRole::Muted);
+
+
+
+
+
+bluetooth_no_paired_label = make_translated_label(bluetooth_paired_list, app::TextId::BluetoothNoDevices, ColorRole::Muted);
     lv_obj_set_style_text_font(bluetooth_no_paired_label, &fusionbeat_font_latin_12, 0);
     lv_obj_center(bluetooth_no_paired_label);
     render_bluetooth_settings();
     return;
+
 #else
 
    bluetooth_settings_overlay = lv_obj_create(lv_layer_top());
@@ -8506,7 +8719,7 @@ void build_bluetooth_settings_overlay() {
     lv_obj_set_scroll_momentum(bluetooth_paired_list, false);
     lv_obj_set_scroll_dir(bluetooth_paired_list, LV_DIR_VER);
 
-    for (size_t index = 0; index < kBluetoothScanDeviceLimit; ++index) {
+ for (size_t index = 0; index < kBluetoothScanDeviceLimit; ++index) {
         bluetooth_scan_rows[index] = lv_obj_create(bluetooth_paired_list);
         lv_obj_set_size(bluetooth_scan_rows[index], lv_pct(100),
                         kBluetoothDeviceRowHeight);
@@ -10351,6 +10564,45 @@ void build_firmware_update_overlay() {
     lv_obj_set_clickable(firmware_update_overlay, true);
     lv_obj_set_hidden(firmware_update_overlay, true);
 
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    lv_obj_t* card = lv_obj_create(firmware_update_overlay);
+    lv_obj_set_size(card, 254, 62);
+    lv_obj_center(card);
+    lv_obj_set_style_bg_color(card, lv_color_black(), 0);
+    lv_obj_set_style_border_width(card, 1, 0);
+    lv_obj_set_style_border_color(card, lv_color_white(), 0);
+    lv_obj_set_style_radius(card, 4, 0);
+    lv_obj_set_style_pad_all(card, 3, 0);
+    lv_obj_set_scrollable(card, false);
+
+    lv_obj_t* spinner = lv_spinner_create(card);
+    lv_obj_set_size(spinner, 24, 24);
+    lv_obj_align(spinner, LV_ALIGN_LEFT_MID, 4, 0);
+    lv_spinner_set_anim_duration(spinner, 850);
+    lv_spinner_set_arc_sweep(spinner, 220);
+    lv_obj_set_style_arc_width(spinner, 3, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(spinner, 3, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(spinner, lv_color_make(60, 60, 60), LV_PART_MAIN);
+    lv_obj_set_style_arc_color(spinner, lv_color_white(), LV_PART_INDICATOR);
+
+    lv_obj_t* title = make_translated_label(
+        card, app::TextId::FirmwareUpdateTitle, ColorRole::Accent);
+    lv_obj_set_size(title, 210, 15);
+    lv_obj_set_pos(title, 34, 2);
+    lv_obj_set_style_text_color(title, lv_color_white(), 0);
+    lv_obj_set_style_text_font(title, &fusionbeat_font_latin_12, 0);
+
+    lv_obj_t* message = make_translated_label(
+        card, app::TextId::FirmwareUpdateActive, ColorRole::Text);
+    lv_obj_set_size(message, 210, 36);
+    lv_obj_set_pos(message, 34, 18);
+    lv_obj_set_style_text_color(message, lv_color_white(), 0);
+    lv_obj_set_style_text_font(message, &fusionbeat_font_latin_12, 0);
+    lv_label_set_long_mode(message, LV_LABEL_LONG_WRAP);
+    ui_build_yield();
+    return;
+#else
+
     lv_obj_t* card = lv_obj_create(firmware_update_overlay);
     lv_obj_set_size(card, kSmallLandscape ? 300 : 410,
                     kSmallLandscape ? 184 : 210);
@@ -10390,6 +10642,8 @@ void build_firmware_update_overlay() {
     lv_label_set_long_mode(message, LV_LABEL_LONG_WRAP);
     lv_obj_align(message, LV_ALIGN_BOTTOM_MID, 0, -2);
     ui_build_yield();
+#endif
+
 }
 
 void build_language_install_overlay() {
@@ -10645,16 +10899,35 @@ void build_skeleton_overlays() {
     wifi_details_label = create_modal(OverlayId::WifiDetails,
                                       app::TextId::WifiDetailsHeader,
                                       app::TextId::WifiDisconnected);
-    bluetooth_details_label = create_modal(
+     bluetooth_details_label = create_modal(
         OverlayId::BluetoothDetails, app::TextId::BluetoothDetailsHeader,
         app::TextId::BluetoothDisconnected);
-    // The connected-device view has five lines. Give its final MAC row a
-    // little more line box and use the otherwise empty space below the title
-    // instead of letting the last glyph pixels touch the card edge.
+    lv_obj_t* bt_card = lv_obj_get_parent(bluetooth_details_label);
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    lv_obj_set_size(bt_card, 254, 62);
+    lv_obj_set_size(bluetooth_details_label, 246, 24);
+    lv_obj_set_pos(bluetooth_details_label, 0, 13);
+    lv_obj_set_style_text_font(bluetooth_details_label, &fusionbeat_font_latin_12, 0);
+    bluetooth_trim_value = make_label(bt_card, "", ColorRole::Text);
+    lv_obj_set_style_text_font(bluetooth_trim_value, &fusionbeat_font_latin_12, 0);
+    lv_obj_set_pos(bluetooth_trim_value, 2, 39);
+    bluetooth_trim_slider = lv_slider_create(bt_card);
+    lv_obj_set_size(bluetooth_trim_slider, 130, 8);
+    lv_obj_set_pos(bluetooth_trim_slider, 112, 41);
+    lv_slider_set_range(bluetooth_trim_slider, audio::kMinBtTrimDb, audio::kMaxBtTrimDb);
+    lv_slider_set_value(bluetooth_trim_slider, audio::bluetoothOutputTrimDb.load(), LV_ANIM_OFF);
+    lv_obj_add_event_cb(bluetooth_trim_slider, [](lv_event_t* event) {
+        const int db = lv_slider_get_value(lv_event_get_target_obj(event));
+        audio::bluetoothOutputTrimDb.store(db);
+        lv_label_set_text_fmt(bluetooth_trim_value, "BT %d dB", db);
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
+    add_focus(overlay_focus_groups[app::ui_contract::index(OverlayId::BluetoothDetails)], bluetooth_trim_slider);
+
+
+#else
     lv_obj_set_size(bluetooth_details_label,
                     kSmallLandscape ? 268 : 350,
                     kSmallLandscape ? 100 : 106);
-    lv_obj_t* bt_card = lv_obj_get_parent(bluetooth_details_label);
     lv_obj_set_height(bt_card, kSmallLandscape ? 206 : 234);
     lv_obj_align(bluetooth_details_label, LV_ALIGN_TOP_MID, 0, kSmallLandscape ? 32 : 38);
     bluetooth_trim_value = make_label(bt_card, "", ColorRole::Text);
@@ -10670,7 +10943,10 @@ void build_skeleton_overlays() {
         lv_label_set_text_fmt(bluetooth_trim_value, "BT OUT  %d dB", db);
     }, LV_EVENT_VALUE_CHANGED, nullptr);
     add_focus(overlay_focus_groups[app::ui_contract::index(OverlayId::BluetoothDetails)], bluetooth_trim_slider);
-    build_bluetooth_settings_overlay();
+#endif
+
+
+ build_bluetooth_settings_overlay();
     battery_details_label = create_modal(
         OverlayId::BatteryDetails, app::TextId::BatteryDetailsHeader,
         app::TextId::BatteryUnavailable);
@@ -10701,7 +10977,15 @@ void wifi_show_form(const char* ssid) {
     lv_obj_set_hidden(wifi_password_screen, false);
     lv_keyboard_set_textarea(wifi_keyboard, ssid ? wifi_password_input : wifi_name_input);
     lv_keyboard_set_mode(wifi_keyboard, LV_KEYBOARD_MODE_TEXT_LOWER);
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    lv_obj_set_hidden(wifi_keyboard, true);
+    if (wifi_password_input) {
+        lv_obj_set_pos(wifi_password_input, 1, 19);
+        lv_obj_set_width(wifi_password_input, 252);
+    }
+#else
     lv_obj_move_foreground(wifi_keyboard);
+#endif
     activate_encoder_group(wifi_password_focus_group);
     lv_group_focus_obj(ssid ? wifi_password_input : wifi_name_input);
 }
@@ -10722,14 +11006,45 @@ void wifi_back_cb(lv_event_t*) {
     wifi_form_open = false;
     wifi_selected_ssid[0] = '\0';
     lv_textarea_set_text(wifi_password_input, "");
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    if (wifi_keyboard) lv_obj_set_hidden(wifi_keyboard, true);
+    if (wifi_password_input) {
+        lv_obj_set_pos(wifi_password_input, 1, 19);
+        lv_obj_set_width(wifi_password_input, 252);
+    }
+#endif
     lv_obj_set_hidden(wifi_password_screen, true);
     lv_obj_set_hidden(wifi_overlay, false);
     activate_encoder_group(wifi_scan_focus_group);
 }
 
 void wifi_focus_cb(lv_event_t* event) {
-    lv_keyboard_set_textarea(wifi_keyboard, lv_event_get_target_obj(event));
+    lv_obj_t* target = lv_event_get_target_obj(event);
+    lv_keyboard_set_textarea(wifi_keyboard, target);
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    if (wifi_password_input && target == wifi_password_input) {
+        lv_obj_set_pos(wifi_password_input, 26, 0);
+        lv_obj_set_width(wifi_password_input, 226);
+        if (wifi_selected_name_label) lv_obj_set_hidden(wifi_selected_name_label, true);
+    }
+    lv_obj_set_hidden(wifi_keyboard, false);
+    lv_obj_move_foreground(wifi_keyboard);
+#endif
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 void wifi_submit_cb(lv_event_t*) {
     const char* ssid = lv_textarea_get_text(wifi_name_input);
@@ -10928,6 +11243,15 @@ void build_screensaver() {
     lv_obj_set_hidden(screensaver_overlay, true);
 }
 
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+// Version 3 code (29 modules) at 2 px/module = 58 px + 1 px quiet border = 60 px
+constexpr int32_t kWifiQrSize = 58;
+constexpr int32_t kWifiQrPad = 1;
+constexpr int32_t kWifiQrCardSize = 60;
+constexpr int32_t kWifiListY = 15;
+constexpr int32_t kWifiListHeight = 60;
+constexpr int32_t kWifiListPad = 1;
+#else
 // Version 3 codes (29 modules) scale by whole pixels: 3, 4 and 5 px/module.
 constexpr int32_t kWifiQrSize = kSmallLandscape ? 99 : (kCompactLandscape ? 132 : 165);
 constexpr int32_t kWifiQrPad = kSmallLandscape ? 6 : (kCompactLandscape ? 8 : 10); // Two extra white modules.
@@ -10935,8 +11259,8 @@ constexpr int32_t kWifiQrCardSize = kWifiQrSize + 2 * kWifiQrPad;
 constexpr int32_t kWifiListY = kSmallLandscape ? 84 : (kCompactLandscape ? 84 : 88);
 constexpr int32_t kWifiListHeight = kSmallLandscape ? 116 : (kCompactLandscape ? 151 : 190);
 constexpr int32_t kWifiListPad = kSmallLandscape ? 3 : 5;
+#endif
 static_assert(kWifiQrCardSize <= kWifiListHeight, "QR card must fit beside the AP list");
-
 // Appends text to a WIFI: QR payload. Field values (escape = true) get the
 // standard escaping of \\ ; , : " ; the literal syntax is copied as is.
 bool append_wifi_qr(char* out, size_t capacity, size_t& used, const char* text, bool escape) {
@@ -11001,10 +11325,313 @@ void update_wifi_qr(const net::WifiSnapshot& wifi) {
 #endif
 }
 
+
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+static lv_obj_t* g_oled_wifi_qr_overlay = nullptr;
+static lv_obj_t* g_oled_wifi_qr_info = nullptr;
+static lv_group_t* g_oled_wifi_qr_group = nullptr;
+
+static void oled_open_wifi_qr() {
+    if (!g_oled_wifi_qr_overlay) return;
+    if (wifi_manager) {
+        const net::WifiSnapshot wifi = wifi_manager->snapshot();
+        if (g_oled_wifi_qr_info) {
+            char info[128]{};
+            if (wifi.ap_password[0]) {
+                std::snprintf(info, sizeof(info), "AP:\n%s\n\nPW:\n%s",
+                              wifi.ap_ssid, wifi.ap_password);
+            } else {
+                std::snprintf(info, sizeof(info), "AP:\n%s", wifi.ap_ssid);
+            }
+            lv_label_set_text(g_oled_wifi_qr_info, info);
+        }
+    }
+    lv_obj_set_hidden(g_oled_wifi_qr_overlay, false);
+    lv_obj_move_foreground(g_oled_wifi_qr_overlay);
+    if (g_oled_wifi_qr_group) activate_encoder_group(g_oled_wifi_qr_group);
+}
+
+static void oled_close_wifi_qr() {
+    if (g_oled_wifi_qr_overlay) lv_obj_set_hidden(g_oled_wifi_qr_overlay, true);
+    restore_encoder_focus_group();
+}
+#endif
+
 void build_wifi_screen() {
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    // --- 1. FŐ WI-FI LISTA KÉPERNYŐ (teljes 256x64 szélesség) ---
     wifi_overlay = lv_obj_create(lv_layer_top());
-    lv_obj_set_size(wifi_overlay, board::kWidth, board::kHeight);
+    lv_obj_set_size(wifi_overlay, 256, 64);
     lv_obj_set_pos(wifi_overlay, 0, 0);
+    lv_obj_set_style_bg_color(wifi_overlay, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(wifi_overlay, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(wifi_overlay, 0, 0);
+    lv_obj_set_style_pad_all(wifi_overlay, 1, 0);
+    lv_obj_set_scrollable(wifi_overlay, false);
+    lv_obj_set_hidden(wifi_overlay, true);
+
+    // Felső sor: AP név/jelszó balra + QR gomb jobbra
+    wifi_ap_label = make_translated_label(wifi_overlay, app::TextId::WifiStarting, ColorRole::Text);
+    lv_obj_set_pos(wifi_ap_label, 2, 1);
+    lv_obj_set_size(wifi_ap_label, 214, 14);
+    lv_obj_set_style_text_color(wifi_ap_label, lv_color_white(), 0);
+    lv_obj_set_style_text_font(wifi_ap_label, &fusionbeat_font_latin_12, 0);
+    lv_label_set_long_mode(wifi_ap_label, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
+
+    lv_obj_t* qr_btn = lv_button_create(wifi_overlay);
+    lv_obj_set_size(qr_btn, 34, 14);
+    lv_obj_set_pos(qr_btn, 220, 0);
+    lv_obj_set_style_bg_color(qr_btn, lv_color_black(), 0);
+    lv_obj_set_style_border_color(qr_btn, lv_color_white(), 0);
+    lv_obj_set_style_border_width(qr_btn, 1, 0);
+    lv_obj_set_style_radius(qr_btn, 2, 0);
+    lv_obj_set_style_pad_all(qr_btn, 0, 0);
+    lv_obj_t* qr_btn_lbl = make_label(qr_btn, "QR", ColorRole::Text);
+    lv_obj_set_style_text_color(qr_btn_lbl, lv_color_white(), 0);
+    lv_obj_set_style_text_font(qr_btn_lbl, &fusionbeat_font_latin_12, 0);
+    lv_obj_center(qr_btn_lbl);
+    lv_obj_add_event_cb(qr_btn, [](lv_event_t*) { oled_open_wifi_qr(); }, LV_EVENT_CLICKED, nullptr);
+    add_focus(wifi_scan_focus_group, qr_btn);
+
+    wifi_ap_key_label = make_translated_label(wifi_overlay, app::TextId::WebAddress, ColorRole::Muted);
+    lv_obj_set_size(wifi_ap_key_label, 1, 1);
+    lv_obj_set_hidden(wifi_ap_key_label, true);
+
+    wifi_status_label = make_translated_label(wifi_overlay, app::TextId::WifiScanning, ColorRole::Muted);
+    lv_obj_set_size(wifi_status_label, 1, 1);
+    lv_obj_set_hidden(wifi_status_label, true);
+
+    // Teljes szélességű görgethető hálózatlista (3 sor látszik tisztán)
+    wifi_list = lv_obj_create(wifi_overlay);
+    lv_obj_set_size(wifi_list, 254, 47);
+    lv_obj_set_pos(wifi_list, 0, 16);
+    lv_obj_set_style_bg_color(wifi_list, lv_color_black(), 0);
+    lv_obj_set_style_border_width(wifi_list, 0, 0);
+    lv_obj_set_style_pad_all(wifi_list, 0, 0);
+    lv_obj_set_style_pad_row(wifi_list, 1, 0);
+    lv_obj_set_flex_flow(wifi_list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(wifi_list, LV_DIR_VER);
+    lv_obj_set_scroll_momentum(wifi_list, false);
+
+    if (ui_capabilities.sd || ui_capabilities.bluetooth) {
+        lv_obj_t* offline = lv_button_create(wifi_list);
+        lv_obj_set_size(offline, 250, 15);
+        lv_obj_set_style_bg_color(offline, lv_color_black(), 0);
+        lv_obj_set_style_border_color(offline, lv_color_make(80, 80, 80), 0);
+        lv_obj_set_style_border_width(offline, 1, 0);
+        lv_obj_set_style_radius(offline, 2, 0);
+        lv_obj_set_style_pad_all(offline, 0, 0);
+        lv_obj_t* off_lbl = make_translated_label(offline, app::TextId::StartReducedMode, ColorRole::Text);
+        lv_obj_set_style_text_color(off_lbl, lv_color_white(), 0);
+        lv_obj_set_style_text_font(off_lbl, &fusionbeat_font_latin_12, 0);
+        lv_obj_align(off_lbl, LV_ALIGN_LEFT_MID, 4, 0);
+        lv_obj_add_event_cb(offline, [](lv_event_t*) {
+            if (wifi_manager) wifi_manager->requestReducedMode();
+        }, LV_EVENT_CLICKED, nullptr);
+        add_focus(wifi_scan_focus_group, offline);
+    }
+
+    for (size_t i = 0; i < std::size(wifi_row_buttons); ++i) {
+        wifi_row_buttons[i] = lv_button_create(wifi_list);
+        lv_obj_set_size(wifi_row_buttons[i], 250, 15);
+        lv_obj_set_style_bg_color(wifi_row_buttons[i], lv_color_black(), 0);
+        lv_obj_set_style_border_color(wifi_row_buttons[i], lv_color_make(80, 80, 80), 0);
+        lv_obj_set_style_border_width(wifi_row_buttons[i], 1, 0);
+        lv_obj_set_style_radius(wifi_row_buttons[i], 2, 0);
+        lv_obj_set_style_pad_all(wifi_row_buttons[i], 0, 0);
+        lv_obj_add_event_cb(wifi_row_buttons[i], wifi_select_cb, LV_EVENT_CLICKED,
+                            reinterpret_cast<void*>(static_cast<uintptr_t>(i + 1)));
+        wifi_row_labels[i] = make_label(wifi_row_buttons[i], "", ColorRole::Text);
+        lv_obj_set_width(wifi_row_labels[i], 242);
+        lv_obj_set_style_text_color(wifi_row_labels[i], lv_color_white(), 0);
+        lv_obj_set_style_text_font(wifi_row_labels[i], &fusionbeat_font_latin_12, 0);
+        lv_obj_set_style_text_align(wifi_row_labels[i], LV_TEXT_ALIGN_LEFT, 0);
+        lv_label_set_long_mode(wifi_row_labels[i], LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_align(wifi_row_labels[i], LV_ALIGN_LEFT_MID, 4, 0);
+        add_focus(wifi_scan_focus_group, wifi_row_buttons[i]);
+        lv_obj_set_hidden(wifi_row_buttons[i], true);
+        ui_build_yield();
+    }
+
+    wifi_scanning_label = make_translated_label(wifi_list, app::TextId::WifiScanningNearby, ColorRole::Muted);
+    lv_obj_set_style_text_color(wifi_scanning_label, lv_color_white(), 0);
+    lv_obj_set_style_text_font(wifi_scanning_label, &fusionbeat_font_latin_12, 0);
+
+    // Rejtett SSID gomb a lista végén (görgethető, nem vesz el helyet felülről)
+    wifi_manual_button = lv_button_create(wifi_list);
+    lv_obj_set_size(wifi_manual_button, 250, 15);
+    lv_obj_set_style_bg_color(wifi_manual_button, lv_color_black(), 0);
+    lv_obj_set_style_border_color(wifi_manual_button, lv_color_make(80, 80, 80), 0);
+    lv_obj_set_style_border_width(wifi_manual_button, 1, 0);
+    lv_obj_set_style_radius(wifi_manual_button, 2, 0);
+    lv_obj_set_style_pad_all(wifi_manual_button, 0, 0);
+    lv_obj_add_event_cb(wifi_manual_button, wifi_manual_cb, LV_EVENT_CLICKED, nullptr);
+    lv_obj_t* man_lbl = make_translated_label(wifi_manual_button, app::TextId::HiddenSsid, ColorRole::Text);
+    lv_obj_set_style_text_color(man_lbl, lv_color_white(), 0);
+    lv_obj_set_style_text_font(man_lbl, &fusionbeat_font_latin_12, 0);
+    lv_obj_align(man_lbl, LV_ALIGN_LEFT_MID, 4, 0);
+    add_focus(wifi_scan_focus_group, wifi_manual_button);
+
+    // --- 2. DEDIKÁLT QR-KÓD ABLAK (csak ha a QR gombra nyomsz) ---
+    g_oled_wifi_qr_group = lv_group_create();
+    g_oled_wifi_qr_overlay = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(g_oled_wifi_qr_overlay, 256, 64);
+    lv_obj_set_pos(g_oled_wifi_qr_overlay, 0, 0);
+    lv_obj_set_style_bg_color(g_oled_wifi_qr_overlay, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(g_oled_wifi_qr_overlay, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(g_oled_wifi_qr_overlay, 0, 0);
+    lv_obj_set_style_pad_all(g_oled_wifi_qr_overlay, 1, 0);
+    lv_obj_set_scrollable(g_oled_wifi_qr_overlay, false);
+    lv_obj_set_hidden(g_oled_wifi_qr_overlay, true);
+
+    lv_obj_t* qr_back = make_icon_button(g_oled_wifi_qr_overlay, LV_SYMBOL_LEFT, 24, 15,
+        app::ui_contract::ControlId::Back, app::ui_contract::ActionId::Back, g_oled_wifi_qr_group);
+    lv_obj_set_pos(qr_back, 1, 1);
+    style_header_button(qr_back);
+    lv_obj_add_event_cb(qr_back, [](lv_event_t*) { oled_close_wifi_qr(); }, LV_EVENT_CLICKED, nullptr);
+
+    g_oled_wifi_qr_info = make_label(g_oled_wifi_qr_overlay, "AP", ColorRole::Text);
+    lv_obj_set_pos(g_oled_wifi_qr_info, 2, 17);
+    lv_obj_set_size(g_oled_wifi_qr_info, 188, 46);
+    lv_obj_set_style_text_color(g_oled_wifi_qr_info, lv_color_white(), 0);
+    lv_obj_set_style_text_font(g_oled_wifi_qr_info, &fusionbeat_font_latin_12, 0);
+    lv_label_set_long_mode(g_oled_wifi_qr_info, LV_LABEL_LONG_WRAP);
+
+#if LV_USE_QRCODE
+    wifi_qr_card = lv_obj_create(g_oled_wifi_qr_overlay);
+    lv_obj_set_size(wifi_qr_card, kWifiQrCardSize, kWifiQrCardSize);
+    lv_obj_align(wifi_qr_card, LV_ALIGN_RIGHT_MID, -1, 0);
+    lv_obj_set_style_bg_color(wifi_qr_card, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(wifi_qr_card, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(wifi_qr_card, 0, 0);
+    lv_obj_set_style_radius(wifi_qr_card, 2, 0);
+    lv_obj_set_style_pad_all(wifi_qr_card, 0, 0);
+    lv_obj_set_scrollable(wifi_qr_card, false);
+    lv_obj_set_clickable(wifi_qr_card, false);
+    lv_obj_set_hidden(wifi_qr_card, true);
+#endif
+
+    // --- 3. JELSZÓBEVITELI KÉPERNYŐ (tiszta sorok, előhívható billentyűzettel) ---
+    wifi_password_screen = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(wifi_password_screen, 256, 64);
+    lv_obj_set_pos(wifi_password_screen, 0, 0);
+    lv_obj_set_style_bg_color(wifi_password_screen, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(wifi_password_screen, LV_OPA_COVER, 0);
+lv_obj_set_style_border_width(wifi_password_screen, 0, 0);
+lv_obj_set_style_pad_all(wifi_password_screen, 1, 0);
+lv_obj_set_scrollable(wifi_password_screen, false);
+lv_obj_set_hidden(wifi_password_screen, true);
+// 1. sor (y=0..15): Vissza gomb + Hálózat neve
+lv_obj_t* back = lv_button_create(wifi_password_screen);
+lv_obj_set_size(back, 22, 15);
+lv_obj_set_pos(back, 1, 0);
+lv_obj_set_style_bg_color(back, lv_color_black(), 0);
+lv_obj_set_style_border_color(back, lv_color_white(), 0);
+lv_obj_set_style_border_width(back, 1, 0);
+lv_obj_set_style_pad_all(back, 0, 0);
+lv_obj_add_event_cb(back, wifi_back_cb, LV_EVENT_CLICKED, nullptr);
+lv_obj_t* back_lbl = make_label(back, LV_SYMBOL_LEFT, ColorRole::Text);
+lv_obj_set_style_text_color(back_lbl, lv_color_white(), 0);
+lv_obj_center(back_lbl);
+add_focus(wifi_password_focus_group, back);
+wifi_selected_name_label = make_label(wifi_password_screen, "", ColorRole::Accent);
+lv_obj_set_pos(wifi_selected_name_label, 26, 1);
+lv_obj_set_size(wifi_selected_name_label, 226, 14);
+lv_obj_set_style_text_color(wifi_selected_name_label, lv_color_white(), 0);
+lv_obj_set_style_text_font(wifi_selected_name_label, &fusionbeat_font_latin_12, 0);
+lv_label_set_long_mode(wifi_selected_name_label, LV_LABEL_LONG_MODE_DOTS);
+lv_obj_set_hidden(wifi_selected_name_label, true);
+wifi_name_input = lv_textarea_create(wifi_password_screen);
+lv_obj_set_size(wifi_name_input, 226, 18);
+lv_obj_set_pos(wifi_name_input, 26, 0);
+lv_textarea_set_one_line(wifi_name_input, true);
+lv_textarea_set_max_length(wifi_name_input, 32);
+lv_obj_set_style_text_font(wifi_name_input, &fusionbeat_font_latin_12, 0);
+lv_obj_set_style_pad_ver(wifi_name_input, 1, 0);
+lv_obj_set_style_pad_hor(wifi_name_input, 3, 0);
+lv_obj_add_event_cb(wifi_name_input, wifi_focus_cb, LV_EVENT_CLICKED, nullptr);
+add_focus(wifi_password_focus_group, wifi_name_input);
+lv_obj_set_hidden(wifi_name_input, true);
+// 2. sor (y=19..38): Jelszó mező (20 px magas, így nem vágja le a betűk alját!)
+wifi_password_input = lv_textarea_create(wifi_password_screen);
+lv_obj_set_size(wifi_password_input, 252, 20);
+lv_obj_set_pos(wifi_password_input, 1, 19);
+lv_textarea_set_one_line(wifi_password_input, true);
+lv_textarea_set_max_length(wifi_password_input, 63);
+lv_textarea_set_password_mode(wifi_password_input, false);
+lv_obj_set_style_bg_color(wifi_password_input, lv_color_black(), 0);
+lv_obj_set_style_text_color(wifi_password_input, lv_color_white(), 0);
+lv_obj_set_style_border_color(wifi_password_input, lv_color_white(), 0);
+lv_obj_set_style_border_width(wifi_password_input, 1, 0);
+lv_obj_set_style_text_font(wifi_password_input, &fusionbeat_font_latin_12, 0);
+lv_obj_set_style_pad_ver(wifi_password_input, 2, 0);
+lv_obj_set_style_pad_hor(wifi_password_input, 4, 0);
+lv_obj_add_event_cb(wifi_password_input, wifi_focus_cb, LV_EVENT_CLICKED, nullptr);
+add_focus(wifi_password_focus_group, wifi_password_input);
+// 3. sor (y=41..55): Csatlakozás gomb + Státusz (csak ha a billentyűzet rejtve van)
+lv_obj_t* connect = lv_button_create(wifi_password_screen);
+lv_obj_set_size(connect, 110, 15);
+lv_obj_set_pos(connect, 1, 42);
+lv_obj_set_style_bg_color(connect, lv_color_black(), 0);
+lv_obj_set_style_border_color(connect, lv_color_white(), 0);
+lv_obj_set_style_border_width(connect, 1, 0);
+lv_obj_set_style_pad_all(connect, 0, 0);
+lv_obj_add_event_cb(connect, wifi_submit_cb, LV_EVENT_CLICKED, nullptr);
+lv_obj_t* conn_lbl = make_translated_label(connect, app::TextId::Connect, ColorRole::Text);
+lv_obj_set_style_text_color(conn_lbl, lv_color_white(), 0);
+lv_obj_set_style_text_font(conn_lbl, &fusionbeat_font_latin_12, 0);
+lv_obj_center(conn_lbl);
+add_focus(wifi_password_focus_group, connect);
+wifi_password_status_label = make_translated_label(wifi_password_screen, app::TextId::PasswordRequirements, ColorRole::Muted);
+lv_obj_set_pos(wifi_password_status_label, 115, 43);
+lv_obj_set_size(wifi_password_status_label, 138, 14);
+lv_obj_set_style_text_color(wifi_password_status_label, lv_color_white(), 0);
+lv_obj_set_style_text_font(wifi_password_status_label, &fusionbeat_font_latin_12, 0);
+lv_label_set_long_mode(wifi_password_status_label, LV_LABEL_LONG_MODE_DOTS);
+// Billentyűzet: alapból REJTVE van, csak akkor ugrik fel, ha a mezőre kattintasz!
+   wifi_keyboard = lv_keyboard_create(wifi_password_screen);
+    lv_keyboard_set_map(wifi_keyboard, LV_KEYBOARD_MODE_SPECIAL, wifi_special_keys, wifi_special_ctrl);
+    lv_obj_set_size(wifi_keyboard, 256, 44);
+    lv_obj_set_style_text_font(wifi_keyboard, &lv_font_montserrat_14, LV_PART_ITEMS);
+    lv_obj_align(wifi_keyboard, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_hidden(wifi_keyboard, true);
+    lv_obj_add_event_cb(wifi_keyboard, [](lv_event_t*) {
+        auto* field = lv_keyboard_get_textarea(wifi_keyboard);
+        leave_keyboard(wifi_keyboard);
+        lv_obj_set_hidden(wifi_keyboard, true);
+        if (wifi_password_input) {
+            lv_obj_set_pos(wifi_password_input, 1, 19);
+            lv_obj_set_width(wifi_password_input, 252);
+        }
+        if (wifi_selected_ssid[0] && wifi_selected_name_label) {
+            lv_obj_set_hidden(wifi_selected_name_label, false);
+        }
+        if (field == wifi_name_input && wifi_password_input) {
+            lv_group_focus_obj(wifi_password_input);
+        }
+    }, LV_EVENT_READY, nullptr);
+    lv_obj_add_event_cb(wifi_keyboard, [](lv_event_t*) {
+        leave_keyboard(wifi_keyboard);
+        lv_obj_set_hidden(wifi_keyboard, true);
+        if (wifi_password_input) {
+            lv_obj_set_pos(wifi_password_input, 1, 19);
+            lv_obj_set_width(wifi_password_input, 252);
+        }
+        if (wifi_selected_ssid[0] && wifi_selected_name_label) {
+            lv_obj_set_hidden(wifi_selected_name_label, false);
+        }
+    }, LV_EVENT_CANCEL, nullptr);
+    add_focus(wifi_password_focus_group, wifi_keyboard);
+    return;
+#else
+
+
+
+
+
+wifi_overlay = lv_obj_create(lv_layer_top());
+lv_obj_set_size(wifi_overlay, board::kWidth, board::kHeight);
+ lv_obj_set_pos(wifi_overlay, 0, 0);
     themed_background(wifi_overlay, ColorRole::Background);
     lv_obj_set_style_bg_opa(wifi_overlay, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(wifi_overlay, 0, 0);
@@ -11227,6 +11854,7 @@ void build_wifi_screen() {
     lv_obj_add_event_cb(wifi_keyboard, [](lv_event_t*) { leave_keyboard(wifi_keyboard); },
                         LV_EVENT_CANCEL, nullptr);
     add_focus(wifi_password_focus_group, wifi_keyboard);
+#endif
 }
 
 void update_wifi_screen() {
@@ -11248,11 +11876,16 @@ void update_wifi_screen() {
         lv_obj_set_hidden(wifi_password_screen, true);
         return;
     }
-    if (!wifi.ap_active || wifi.connected) {
+   if (!wifi.ap_active || wifi.connected) {
         lv_obj_set_hidden(wifi_overlay, true);
         lv_obj_set_hidden(wifi_password_screen, true);
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        if (g_oled_wifi_qr_overlay) lv_obj_set_hidden(g_oled_wifi_qr_overlay, true);
+#endif
         if (wifi.boot_complete || wifi.connected) wifi_form_open = false;
-        if (wifi_setup_active) {
+
+
+ if (wifi_setup_active) {
             wifi_setup_active = false;
             restore_encoder_focus_group();
         }
@@ -11266,11 +11899,24 @@ void update_wifi_screen() {
     else lv_obj_set_hidden(wifi_overlay, false);
     if (wifi_shown_revision != wifi.revision) {
         wifi_shown_revision = wifi.revision;
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        char ap_text[96];
+        if (wifi.ap_password[0]) {
+            std::snprintf(ap_text, sizeof(ap_text), "AP: %s | %s", wifi.ap_ssid, wifi.ap_password);
+        } else {
+            std::snprintf(ap_text, sizeof(ap_text), "AP: %s", wifi.ap_ssid);
+        }
+#else
         char ap_text[80];
         std::snprintf(ap_text, sizeof(ap_text), translated(app::TextId::AccessPointFormat),
                       wifi.ap_ssid);
+#endif
         if (std::strcmp(lv_label_get_text(wifi_ap_label), ap_text) != 0) lv_label_set_text(wifi_ap_label, ap_text);
-        char ap_key_text[64];
+
+
+
+
+  char ap_key_text[64];
         std::snprintf(ap_key_text, sizeof(ap_key_text),
                       translated(app::TextId::AccessPointKeyFormat), wifi.ap_password);
         if (std::strcmp(lv_label_get_text(wifi_ap_key_label), ap_key_text) != 0) lv_label_set_text(wifi_ap_key_label, ap_key_text);
@@ -11324,12 +11970,18 @@ void update_wifi_screen() {
         std::snprintf(wifi_visible_names[i], sizeof(wifi_visible_names[i]), "%s",
                       network.ssid);
         lv_obj_set_hidden(wifi_row_buttons[i], false);
-        if (name_changed || security_changed || saved_changed || rssi_changed) {
+         if (name_changed || security_changed || saved_changed || rssi_changed) {
             char title[75];
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+            std::snprintf(title, sizeof(title), "%s%s", network.ssid, network.secure ? " *" : "");
+            lv_label_set_text(wifi_row_labels[i], title);
+            lv_obj_align(wifi_row_labels[i], LV_ALIGN_LEFT_MID, 4, 0);
+#else
             std::snprintf(title, sizeof(title), "%s  (%d dBm)%s", network.ssid,
                           network.rssi, network.secure ? " *" : "");
             lv_label_set_text(wifi_row_labels[i], title);
             lv_obj_center(wifi_row_labels[i]);
+#endif
             wifi_visible_rssi[i] = network.rssi;
             wifi_visible_secure[i] = network.secure;
             wifi_visible_saved[i] = network.saved;
@@ -11568,13 +12220,21 @@ void render_telemetry() {
             std::snprintf(rssi, sizeof(rssi), "%d", shown_wifi_rssi_dbm);
             std::snprintf(connection, sizeof(connection),
                           translated(app::TextId::WifiConnectedFormat), rssi);
+     #if defined(FUSIONBEAT_DISPLAY_SSD1322)
+            std::snprintf(detail, sizeof(detail), "%s (%d dBm)\nIP: %s",
+                          shown_wifi_ssid[0] ? shown_wifi_ssid : "-",
+                          static_cast<int>(shown_wifi_rssi_dbm),
+                          shown_wifi_ip_address[0]
+                              ? shown_wifi_ip_address : "-");
+#else
             std::snprintf(detail, sizeof(detail), "SSID: %s\nIP: %s\n%s",
                           shown_wifi_ssid[0] ? shown_wifi_ssid : "-",
                           shown_wifi_ip_address[0]
                               ? shown_wifi_ip_address : "-",
                           connection);
+#endif
             lv_label_set_text(wifi_details_label, detail);
-        } else {
+     } else {
             set_translated_label(wifi_details_label, wifi_manager && wifi_manager->reducedMode()
                 ? app::TextId::ReducedMode : app::TextId::WifiDisconnected);
         }
@@ -11592,7 +12252,11 @@ void render_bluetooth() {
     if (!bluetooth_details_label) return;
     const int trim_db = audio::bluetoothOutputTrimDb.load();
     lv_slider_set_value(bluetooth_trim_slider, trim_db, LV_ANIM_OFF);
+    #if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    lv_label_set_text_fmt(bluetooth_trim_value, "BT %d dB", trim_db);
+#else
     lv_label_set_text_fmt(bluetooth_trim_value, "BT OUT  %d dB", trim_db);
+#endif
     const bool source_output_playing =
         shown_bluetooth_role == app::BluetoothRole::Source &&
         shown_bluetooth_source_relay_active &&
@@ -11640,12 +12304,19 @@ void render_bluetooth() {
                           shown_bluetooth_address + 8,
                           shown_bluetooth_address + 10);
         }
+      #if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        std::snprintf(detail, sizeof(detail), "%s · %s\n%s · %s",
+                      translated(state),
+                      shown_bluetooth_device[0] ? shown_bluetooth_device : "--",
+                      rssi, battery);
+#else
         std::snprintf(detail, sizeof(detail),
                       translated(app::TextId::BluetoothInfoFormat),
                       translated(state),
                       shown_bluetooth_device[0] ? shown_bluetooth_device : "--",
                       rssi, battery,
                       address);
+#endif
         lv_label_set_text(bluetooth_details_label, detail);
     } else {
         set_translated_label(bluetooth_details_label, state);
@@ -11745,6 +12416,7 @@ void render_waveform(uint8_t level) {
         }
     }
   
+#if !defined(FUSIONBEAT_DISPLAY_SSD1322)
   if (vu_meter_panel) {
         const uint8_t boosted = std::min<uint8_t>(100, static_cast<uint32_t>(level) * 118 / 100);
         const int jitter = static_cast<int>(waveform_random_state % 9) - 4;
@@ -11765,7 +12437,7 @@ void render_waveform(uint8_t level) {
 
         lv_obj_invalidate(vu_meter_panel);
     }
-
+#endif
     lv_obj_invalidate(waveform_line);
 }
 
@@ -11774,13 +12446,10 @@ void update_waveform_playback_state() {
         update_stereo_meter(0, 0, true);
 
 #if defined(FUSIONBEAT_DISPLAY_SSD1322)
-        std::fill(std::begin(g_fft_bars), std::end(g_fft_bars), 0);
-        std::fill(std::begin(g_fft_peaks), std::end(g_fft_peaks), 0);
-        std::fill(std::begin(g_fft_hold), std::end(g_fft_hold), 0);
+        oled_reset_meters();
         if (vu_meter_panel) lv_obj_invalidate(vu_meter_panel);
 #endif
     }
-
 
     if (!waveform_line) return;
     const bool active = waveform_playback_active || waveform_tone_active;
@@ -12135,11 +12804,15 @@ void apply_event(const app::UiEvent& event) {
             refresh_artwork_detail_text();
         break;
 
-  case app::UiEventKind::AudioLevelChanged:
+    case app::UiEventKind::AudioLevelChanged:
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        if (!waveform_playback_active && !waveform_tone_active) break;
+        update_stereo_meter(event.audio_left, event.audio_right);
+        oled_update_fft_bars(event.audio_level);
+#else
         render_waveform(event.audio_level);
+#endif
         break;
-   
-
 
  case app::UiEventKind::MetadataChanged:
         if (event.text_id == app::TextId::NoTrackInfo) {
@@ -12568,12 +13241,12 @@ void apply_event(const app::UiEvent& event) {
     case app::UiEventKind::RemoteAction:
         dispatch_remote_action(event.remote_action);
         break;
-    case app::UiEventKind::CoverChanged: {
+ case app::UiEventKind::CoverChanged: {
         auto* frame = reinterpret_cast<media::ArtworkFrame*>(
             event.artwork_handle);
         media::ArtworkFrame* previous = shown_artwork_frame;
         if (!frame || !artwork_image) {
-            shown_artwork_frame = nullptr;
+  shown_artwork_frame = nullptr;
             show_source_fallback(artwork_source);
             if (active_overlay == app::ui_contract::OverlayId::ArtworkDetail &&
                 !shown_artwork_detail_frame) {

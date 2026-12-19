@@ -19,6 +19,7 @@
 #include "esp_timer.h"
 #include "freertos/idf_additions.h"
 #include "hal/display_profile.h"
+#include "myhardware.h"
 #include "hal/image_color_profile.h"
 #include "lvgl.h"
 #include "net/saved_wifi.h"
@@ -1225,12 +1226,14 @@ void AlbumArtworkService::taskLoop() {
         if (!current(request)) continue;
         if (request.reset_cache) clearCache();
         if (request.refresh_only) continue;
+#if !defined(FUSIONBEAT_DISPLAY_SSD1322)
         if (CacheEntry* cached = cachedFrame(request.identity)) {
             publishWebCover(request, urls_[cached - cache_]);
             publishDetail(request, cached->frame);
             publish(request, cached->frame);
             continue;
         }
+#endif
         if (wifi_.reducedMode()) continue;
         if (negativeCached(request.identity)) {
             ESP_LOGI(kTag, "album lookup suppressed by negative cache");
@@ -1247,6 +1250,10 @@ void AlbumArtworkService::taskLoop() {
                 rememberNegative(request.identity, kNoMatchCacheUs);
             continue;
         }
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+        // The OLED has no cover view. The browser fetches the image directly.
+        publishWebCover(request, cover_url);
+#else
         if (!current(request) || !waitForNetworkWindow(request)) continue;
         ArtworkFrame* frame = downloadAndDecode(request, cover_url);
         if (!frame) {
@@ -1262,6 +1269,7 @@ void AlbumArtworkService::taskLoop() {
         publishWebCover(request, cover_url);
         publishDetail(request, frame);
         publish(request, frame);
+#endif
     }
     task_ = nullptr;
     vTaskDeleteWithCaps(nullptr);

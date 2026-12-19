@@ -15,6 +15,7 @@
 #include "audio/sd_player.h"
 #include "esp_log.h"
 #include "esp_heap_caps.h"
+#include <new>
 #include "esp_netif.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -284,9 +285,14 @@ extern "C" void app_main() {
              board::kHasIr, board::kHasRtc, board::kHasAudioOutput, board::kHasSd,
               board::kHasBluetooth, board::kHasBattery);
     ESP_ERROR_CHECK(app::init_queues() ? ESP_OK : ESP_ERR_NO_MEM);
-    // The registry owns 8 x TextId::Count pointer slots. Keeping it automatic
-    // would consume roughly 2.7 KiB of the already busy ESP-IDF main-task stack.
-    static app::LocalizationRegistry languages;
+    // Keep the lifetime of the language tables, but leave internal RAM for
+    // BT audio and HTTPS. Only normal tasks access these translation pointers.
+    static app::LocalizationRegistry& languages = *([] {
+        void* storage = heap_caps_malloc_prefer(sizeof(app::LocalizationRegistry), 2,
+            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        ESP_ERROR_CHECK(storage ? ESP_OK : ESP_ERR_NO_MEM);
+        return new (storage) app::LocalizationRegistry();
+    }());
     const esp_err_t languages_status = languages.begin();
     if (languages_status != ESP_OK) {
         ESP_LOGW(kTag, "custom languages unavailable, using built-ins: %s",

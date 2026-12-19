@@ -1,6 +1,29 @@
 #pragma once
 
 static uint8_t g_oled_vu_style = 0;
+
+static void oled_load_vu_style() {
+    nvs_handle_t h{};
+    if (nvs_open("fusionbeat", NVS_READONLY, &h) == ESP_OK) {
+        uint8_t val = 0;
+        if (nvs_get_u8(h, "oled_vu", &val) == ESP_OK && val < 3) {
+            g_oled_vu_style = val;
+        }
+        nvs_close(h);
+    }
+}
+
+static void oled_save_vu_style() {
+    nvs_handle_t h{};
+    if (nvs_open("fusionbeat", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, "oled_vu", g_oled_vu_style);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+
+
 static lv_obj_t* g_oled_ch_badge = nullptr;
 
 // 5x7 pixeles tueles mini betukeszet (7 pixel magas, 1:1 OLED pixel)
@@ -79,12 +102,20 @@ static void oled_draw_mini_text(lv_layer_t* layer, int32_t x, int32_t y, const c
         if (x + 4 < box.x1) { x += 6; continue; }
         const uint8_t* g = oled_glyph_5x7(txt[i]);
         for (int32_t c = 0; c < 5; ++c) {
-            if (x + c < box.x1 || x + c > box.x2) continue;
-            uint8_t bits = g[c];
-            for (int32_t r = 0; r < 7; ++r) {
+            const int32_t cx = x + c;
+            if (cx < box.x1 || cx > box.x2) continue;
+            const uint8_t bits = g[c];
+            if (!bits) continue;
+            int32_t r = 0;
+            while (r < 7) {
                 if (bits & (1U << r)) {
-                    const lv_area_t a{x + c, y + r, x + c, y + r};
+                    int32_t r_end = r + 1;
+                    while (r_end < 7 && (bits & (1U << r_end))) ++r_end;
+                    const lv_area_t a{cx, y + r, cx, y + r_end - 1};
                     lv_draw_rect(layer, &px, &a);
+                    r = r_end;
+                } else {
+                    ++r;
                 }
             }
         }
@@ -172,43 +203,110 @@ static void oled_mini_label_draw_cb(lv_event_t* event) {
 }
 
 
-static void oled_update_fft_bars(uint8_t level) {
-    if (level <= 1) {
-        for (size_t i = 0; i < 16; ++i) {
-            g_fft_bars[i] = g_fft_bars[i] > 12 ? static_cast<uint8_t>(g_fft_bars[i] - 12) : 0;
-            if (g_fft_hold[i] > 0) --g_fft_hold[i];
-            else if (g_fft_peaks[i] > 6) g_fft_peaks[i] -= 6;
-            else g_fft_peaks[i] = 0;
-        }
+
+static std::array<uint8_t, 2> g_oled_vu{};
+static std::array<uint8_t, 2> g_oled_vu_peak{};
+static std::array<uint8_t, 2> g_oled_vu_hold{};
+
+void oled_reset_meters() {
+    std::fill(std::begin(g_fft_bars), std::end(g_fft_bars), 0);
+    std::fill(std::begin(g_fft_peaks), std::end(g_fft_peaks), 0);
+    std::fill(std::begin(g_fft_hold), std::end(g_fft_hold), 0);
+    g_oled_vu.fill(0);
+    g_oled_vu_peak.fill(0);
+    g_oled_vu_hold.fill(0);
+}
+
+// Pontosan a TFT-s render_waveform() mozgasa + szinkronizalt peak!
+static std::array<uint8_t, 16> g_fft_targets{};
+static uint8_t g_oled_last_level = 0;
+
+void oled_update_fft_bars(uint8_t level) {
+    g_oled_last_level = level;
+    if (!waveform_playback_active && !waveform_tone_active) {
+        oled_reset_meters();
+        g_fft_targets.fill(0);
+        if (vu_meter_panel) lv_obj_invalidate(vu_meter_panel);
         return;
     }
-    const uint32_t base = std::min<uint32_t>(100, static_cast<uint32_t>(level) * 125 / 100);
-    for (size_t i = 0; i < 16; ++i) {
-        waveform_random_state ^= waveform_random_state << 13;
-        waveform_random_state ^= waveform_random_state >> 17;
-        waveform_random_state ^= waveform_random_state << 5;
-        const uint32_t band_weight = (i < 4) ? 105 : (i < 11) ? 92 : 76;
-        const uint32_t jitter = 45 + (waveform_random_state % 75);
-        const uint8_t target = static_cast<uint8_t>(
-            std::clamp<uint32_t>(base * band_weight * jitter / 10000, 4, 100));
-        if (target >= g_fft_bars[i]) {
-            g_fft_bars[i] = target;
+
+    static uint32_t rng = 0x6D2B79F5U;
+    rng ^= rng << 13;
+    rng ^= rng >> 17;
+    rng ^= rng << 5;
+
+    // 1. Sztereo VU (marad a jo TFT-s mozgasa + szinkronizalt peak)
+    const uint8_t boosted = std::min<uint8_t>(100, static_cast<uint32_t>(level) * 118U / 100U);
+    const int jitter = static_cast<int>(rng % 9U) - 4;
+    const std::array<uint8_t, 2> targets{
+        boosted,
+        static_cast<uint8_t>(std::clamp<int>(static_cast<int>(boosted) + jitter, 0, 100))
+    };
+    for (size_t ch = 0; ch < 2; ++ch) {
+        if (targets.at(ch) >= g_oled_vu.at(ch)) {
+            g_oled_vu.at(ch) = targets.at(ch);
         } else {
-            g_fft_bars[i] = static_cast<uint8_t>(
-                std::max<int>(target, static_cast<int>(g_fft_bars[i]) - 11));
+            g_oled_vu.at(ch) = (g_oled_vu.at(ch) > 5)
+                ? static_cast<uint8_t>(g_oled_vu.at(ch) - 5)
+                : 0;
         }
-        if (g_fft_bars[i] >= g_fft_peaks[i]) {
-            g_fft_peaks[i] = g_fft_bars[i];
-            g_fft_hold[i] = 6;
-        } else if (g_fft_hold[i] > 0) {
-            --g_fft_hold[i];
-        } else if (g_fft_peaks[i] > 5) {
-            g_fft_peaks[i] -= 5;
+        if (g_oled_vu.at(ch) >= g_oled_vu_peak.at(ch)) {
+            g_oled_vu_peak.at(ch) = g_oled_vu.at(ch);
+            g_oled_vu_hold.at(ch) = 8;
+        } else if (g_oled_vu_hold.at(ch)) {
+            --g_oled_vu_hold.at(ch);
         } else {
-            g_fft_peaks[i] = 0;
+            g_oled_vu_peak.at(ch) = std::max<uint8_t>(
+                g_oled_vu.at(ch),
+                g_oled_vu_peak.at(ch) > 2 ? static_cast<uint8_t>(g_oled_vu_peak.at(ch) - 2) : 0);
         }
     }
+
+   // 2. Eredeti 16 savos FFT elenkebb mozgassal
+    if (level <= 1) {
+        for (size_t i = 0; i < 16; ++i) {
+            *(g_fft_bars + i) = (*(g_fft_bars + i) > 18) ? static_cast<uint8_t>(*(g_fft_bars + i) - 18) : 0;
+            if (*(g_fft_hold + i)) --(*(g_fft_hold + i));
+            else if (*(g_fft_peaks + i) > 3) *(g_fft_peaks + i) -= 3;
+            else *(g_fft_peaks + i) = 0;
+        }
+    } else {
+        static constexpr std::array<uint8_t, 16> kShape{92, 100, 96, 90, 84, 88, 94, 86, 80, 88, 92, 82, 74, 66, 58, 50};
+        for (size_t i = 0; i < 16; ++i) {
+            rng ^= rng << 13;
+            rng ^= rng >> 17;
+            rng ^= rng << 5;
+            const uint32_t jitter = 65U + (rng % 70U);
+            const uint32_t target = std::min<uint32_t>(100U,
+                static_cast<uint32_t>(level) * 135U / 100U * kShape.at(i) * jitter / 10000U);
+            if (target >= *(g_fft_bars + i)) {
+                *(g_fft_bars + i) = static_cast<uint8_t>(target);
+            } else {
+                const uint8_t drop = std::max<uint8_t>(15, static_cast<uint8_t>((*(g_fft_bars + i) - target) * 2 / 3));
+                *(g_fft_bars + i) = (*(g_fft_bars + i) > drop)
+                    ? static_cast<uint8_t>(*(g_fft_bars + i) - drop)
+                    : static_cast<uint8_t>(target);
+            }
+            if (*(g_fft_bars + i) >= *(g_fft_peaks + i)) {
+                *(g_fft_peaks + i) = *(g_fft_bars + i);
+                *(g_fft_hold + i) = 4;
+            } else if (*(g_fft_hold + i)) {
+                --(*(g_fft_hold + i));
+            } else if (*(g_fft_peaks + i) > *(g_fft_bars + i)) {
+                *(g_fft_peaks + i) = (*(g_fft_peaks + i) > 3)
+                    ? static_cast<uint8_t>(*(g_fft_peaks + i) - 3)
+                    : *(g_fft_bars + i);
+            }
+        }
+    }
+
+    if (vu_meter_panel) lv_obj_invalidate(vu_meter_panel);
 }
+
+
+
+
+
 
 static void oled_vu_draw_cb(lv_event_t* event) {
     lv_obj_t* object = lv_event_get_target_obj(event);
@@ -233,10 +331,9 @@ static void oled_vu_draw_cb(lv_event_t* event) {
     lv_draw_rect_dsc_init(&rect);
     rect.radius = 0;
     rect.bg_opa = LV_OPA_COVER;
+    rect.bg_color = lv_color_white();
 
     if (g_oled_vu_style == 0) {
-        const uint8_t avg_lvl = static_cast<uint8_t>((vu_levels[0] + vu_levels[1]) / 2);
-        oled_update_fft_bars(avg_lvl);
         constexpr size_t kBands = 16;
         const int32_t total_w = lv_area_get_width(&area) - 4;
         const int32_t total_h = lv_area_get_height(&area) - 2;
@@ -246,18 +343,16 @@ static void oled_vu_draw_cb(lv_event_t* event) {
 
         for (size_t b = 0; b < kBands; ++b) {
             const int32_t x1 = area.x1 + 2 + static_cast<int32_t>(b) * pitch_x;
-            const int32_t bar_h = static_cast<int32_t>(g_fft_bars[b]) * total_h / 100;
+            const int32_t bar_h = static_cast<int32_t>(*(g_fft_bars + b)) * total_h / 100;
             for (int32_t dy = 0; dy < bar_h; dy += 3) {
                 const int32_t y2 = bottom_y - dy;
                 const int32_t y1 = std::max(area.y1 + 1, y2 - 1);
-                rect.bg_color = lv_color_white();
                 const lv_area_t seg{x1, y1, x1 + bar_w - 1, y2};
                 lv_draw_rect(layer, &rect, &seg);
             }
-            if (g_fft_peaks[b] > 4) {
+            if (*(g_fft_peaks + b) > 4) {
                 const int32_t py = std::max(area.y1 + 1,
-                    bottom_y - static_cast<int32_t>(g_fft_peaks[b]) * total_h / 100);
-                rect.bg_color = lv_color_white();
+                    bottom_y - static_cast<int32_t>(*(g_fft_peaks + b)) * total_h / 100);
                 const lv_area_t pk{x1, py, x1 + bar_w - 1, py};
                 lv_draw_rect(layer, &rect, &pk);
             }
@@ -265,14 +360,13 @@ static void oled_vu_draw_cb(lv_event_t* event) {
         return;
     }
 
-    constexpr int32_t kLabelAreaW = 9;
-    constexpr size_t kSegments = 32;
-    const int32_t total_w = lv_area_get_width(&area) - kLabelAreaW - 3;
+    constexpr int32_t kLabelAreaW = 10;
+    const int32_t bar_x1 = area.x1 + kLabelAreaW;
+    const int32_t bar_w = std::max<int32_t>(10, area.x2 - 2 - bar_x1 + 1);
+    const int32_t bar_x2 = bar_x1 + bar_w - 1;
     const int32_t total_h = lv_area_get_height(&area) - 2;
-    const int32_t row_gap = 2;
-    const int32_t bar_h = std::clamp<int32_t>((total_h - row_gap) / 2, 3, 8);
-    const int32_t pitch_x = std::max<int32_t>(3, total_w / static_cast<int32_t>(kSegments));
-    const int32_t seg_w = (g_oled_vu_style == 2) ? pitch_x : std::max<int32_t>(2, pitch_x - 1);
+    const int32_t row_gap = 4;
+    const int32_t bar_h = std::clamp<int32_t>((total_h - row_gap) / 2, 3, 5);
     const int32_t y_offset = std::max<int32_t>(0, (total_h - 2 * bar_h - row_gap) / 2);
 
     for (size_t ch = 0; ch < 2; ++ch) {
@@ -280,46 +374,53 @@ static void oled_vu_draw_cb(lv_event_t* event) {
         const int32_t y2 = y1 + bar_h - 1;
         const int32_t lx = area.x1 + 2;
         const int32_t ly = y1 + (bar_h - 7) / 2;
-        rect.bg_color = lv_color_white();
-        if (ch == 0) {
-            const lv_area_t l1{lx, ly, lx, ly + 6};
-            const lv_area_t l2{lx, ly + 6, lx + 3, ly + 6};
-            lv_draw_rect(layer, &rect, &l1);
-            lv_draw_rect(layer, &rect, &l2);
+        oled_draw_mini_text(layer, lx, ly, ch == 0 ? "L" : "R", lv_color_white(), area);
+
+        const int32_t fill_px = static_cast<int32_t>(g_oled_vu.at(ch)) * bar_w / 100;
+
+        if (g_oled_vu_style == 2) {
+            lv_draw_rect_dsc_t frame{};
+            lv_draw_rect_dsc_init(&frame);
+            frame.bg_opa = LV_OPA_TRANSP;
+            frame.border_color = lv_color_white();
+            frame.border_width = 1;
+            frame.border_opa = LV_OPA_COVER;
+            frame.radius = 0;
+            const lv_area_t frame_area{bar_x1 - 1, y1 - 1, bar_x2 + 1, y2 + 1};
+            lv_draw_rect(layer, &frame, &frame_area);
+
+            if (fill_px > 0) {
+                rect.bg_color = lv_color_white();
+                const lv_area_t full_bar{bar_x1, y1, bar_x1 + fill_px - 1, y2};
+                lv_draw_rect(layer, &rect, &full_bar);
+
+                rect.bg_color = lv_color_black();
+                const int32_t h_rows = y2 - y1 + 1;
+                for (int32_t r = 0; r < h_rows; ++r) {
+                    const int32_t py = y1 + r;
+                    const int32_t first_gap = (3 - (r & 3)) & 3;
+                    for (int32_t dx = first_gap; dx < fill_px; dx += 4) {
+                        const lv_area_t gap{bar_x1 + dx, py, bar_x1 + dx, py};
+                        lv_draw_rect(layer, &rect, &gap);
+                    }
+                }
+                rect.bg_color = lv_color_white();
+            }
         } else {
-            const lv_area_t r1{lx, ly, lx, ly + 6};
-            const lv_area_t r2{lx + 1, ly, lx + 2, ly};
-            const lv_area_t r3{lx + 3, ly + 1, lx + 3, ly + 2};
-            const lv_area_t r4{lx + 1, ly + 3, lx + 2, ly + 3};
-            const lv_area_t r5{lx + 2, ly + 4, lx + 2, ly + 4};
-            const lv_area_t r6{lx + 3, ly + 5, lx + 3, ly + 6};
-            lv_draw_rect(layer, &rect, &r1);
-            lv_draw_rect(layer, &rect, &r2);
-            lv_draw_rect(layer, &rect, &r3);
-            lv_draw_rect(layer, &rect, &r4);
-            lv_draw_rect(layer, &rect, &r5);
-            lv_draw_rect(layer, &rect, &r6);
+            rect.bg_color = lv_color_white();
+            for (int32_t dx = 0; dx + 8 <= fill_px; dx += 9) {
+                const lv_area_t seg{bar_x1 + dx, y1, bar_x1 + dx + 7, y2};
+                lv_draw_rect(layer, &rect, &seg);
+            }
         }
 
-        const uint8_t lvl = vu_levels[ch];
-        const uint8_t pk = vu_peaks[ch];
-        const size_t lit_count = static_cast<size_t>(lvl) * kSegments / 100U;
-
-for (size_t s = 0; s < lit_count; ++s) {
-const int32_t x1 = area.x1 + kLabelAreaW + static_cast<int32_t>(s) * pitch_x;
-const lv_area_t seg_area{x1, y1, x1 + seg_w - 1, y2};
-rect.bg_color = lv_color_white();
-lv_draw_rect(layer, &rect, &seg_area);
-}
-if (pk > 2) {
-const int32_t bar_end_x = area.x1 + kLabelAreaW + static_cast<int32_t>(kSegments) * pitch_x - 2;
-const int32_t px = std::min(bar_end_x,
-area.x1 + kLabelAreaW + static_cast<int32_t>(pk) * (bar_end_x - (area.x1 + kLabelAreaW)) / 100);
-rect.bg_color = lv_color_white();
-const lv_area_t peak_line{px, y1, px, y2};
-lv_draw_rect(layer, &rect, &peak_line);
-}
-}
+        if (g_oled_vu_peak.at(ch) > 2) {
+            const int32_t px = std::min(bar_x2, bar_x1 + static_cast<int32_t>(g_oled_vu_peak.at(ch)) * bar_w / 100);
+            rect.bg_color = lv_color_white();
+            const lv_area_t peak_line{px, y1, px, y2};
+            lv_draw_rect(layer, &rect, &peak_line);
+        }
+    }
 }
 void build_oled_player_screen() {
 lv_obj_t* screen = lv_screen_active();
@@ -401,28 +502,28 @@ lv_obj_set_size(clock_label, 40, 16);
 lv_obj_set_style_text_font(clock_label, &fusionbeat_font_latin_14, 0);
 lv_obj_set_style_text_align(clock_label, LV_TEXT_ALIGN_RIGHT, 0);
 bind_value(app::ui_contract::ValueId::Clock, clock_label);
-// --- 2. SOR: Eloado - Dal cime (bal oldalon 196 px szeles) ---
+// --- 2. SOR: Eloado - Dal cime (bal oldalon 196 px szeles, hezag a g/p/y szarak alatt) ---
 g_oled_title_box = lv_obj_create(player_sheet);
-    lv_obj_remove_style_all(g_oled_title_box);
-    lv_obj_set_size(g_oled_title_box, 196, 9);
-    lv_obj_set_pos(g_oled_title_box, 2, 18);
-
-
+lv_obj_remove_style_all(g_oled_title_box);
+lv_obj_set_size(g_oled_title_box, 196, 10);
+lv_obj_set_pos(g_oled_title_box, 2, 21);
 
 metadata_label = make_translated_label(player_sheet, app::TextId::NoTrackInfo, ColorRole::Muted);
 lv_obj_set_size(metadata_label, 1, 1);
 lv_obj_set_hidden(metadata_label, true);
 bind_value(app::ui_contract::ValueId::Artist, metadata_label);
-// --- 3. SOR (y = 30..51, 22 px magas!): Nagy 16-savos FFT / Sztereo VU ---
+// --- 3. SOR (y = 32..51, 20 px magas): Szeles FFT / Fekvo teglalapos Sztereo VU ---
 vu_meter_panel = lv_obj_create(player_sheet);
 lv_obj_remove_style_all(vu_meter_panel);
-lv_obj_set_size(vu_meter_panel, 196, 22);
-lv_obj_set_pos(vu_meter_panel, 2, 30);
+lv_obj_set_size(vu_meter_panel, 196, 20);
+lv_obj_set_pos(vu_meter_panel, 2, 32);
 lv_obj_set_clickable(vu_meter_panel, true);
 lv_obj_add_event_cb(vu_meter_panel, oled_vu_draw_cb, LV_EVENT_DRAW_MAIN, nullptr);
+oled_load_vu_style();
 lv_obj_add_event_cb(vu_meter_panel, [](lv_event_t* e) {
-g_oled_vu_style = (g_oled_vu_style + 1) % 3;
-lv_obj_invalidate(lv_event_get_target_obj(e));
+    g_oled_vu_style = (g_oled_vu_style + 1) % 3;
+    oled_save_vu_style();
+    lv_obj_invalidate(lv_event_get_target_obj(e));
 }, LV_EVENT_CLICKED, nullptr);
 lv_obj_add_event_cb(vu_meter_panel, [](lv_event_t* e) {
 lv_obj_invalidate(lv_event_get_target_obj(e));
@@ -474,7 +575,7 @@ lv_obj_add_event_cb(g_oled_src_box, oled_mini_label_draw_cb, LV_EVENT_DRAW_MAIN,
     lv_obj_add_event_cb(g_oled_title_box, oled_mini_label_draw_cb, LV_EVENT_DRAW_MAIN, track_title_label);
     oled_title_scroll = {};
     oled_format_scroll = {};
-    auto* scroll_timer = lv_timer_create([](lv_timer_t*) {
+  auto* scroll_timer = lv_timer_create([](lv_timer_t*) {
         const uint32_t now = lv_tick_get();
         oled_title_scroll.update(g_oled_title_box, now);
         oled_format_scroll.update(g_oled_fmt_box, now);
@@ -484,6 +585,7 @@ lv_obj_add_event_cb(g_oled_src_box, oled_mini_label_draw_cb, LV_EVENT_DRAW_MAIN,
             lv_timer_delete(static_cast<lv_timer_t*>(lv_event_get_user_data(e)));
         }, LV_EVENT_DELETE, scroll_timer);
     }
+
 
 
 settings_button = vu_meter_panel;
@@ -624,47 +726,96 @@ lv_obj_remove_style_all(header);
 lv_obj_set_size(header, 254, 16);
 lv_obj_set_pos(header, 0, 0);
 lv_obj_set_scrollable(header, false);
-lv_obj_t* back_btn = make_icon_button(
-header, LV_SYMBOL_LEFT, 18, 16,
-app::ui_contract::ControlId::Back,
-app::ui_contract::ActionId::Back, group);
-lv_obj_set_pos(back_btn, 0, 0);
-style_header_button(back_btn);
-playlist_all_tab = lv_button_create(header);
-lv_obj_set_size(playlist_all_tab, 90, 15);
-lv_obj_set_pos(playlist_all_tab, 20, 0);
-themed_background(playlist_all_tab, ColorRole::Primary);
-themed_background(playlist_all_tab, ColorRole::Active, LV_STATE_CHECKED);
-lv_obj_set_style_radius(playlist_all_tab, 3, 0);
-lv_obj_set_style_pad_all(playlist_all_tab, 0, 0);
-skin_adapter.bindAction(playlist_all_tab, app::ui_contract::ActionId::OpenPlaylist);
-playlist_all_tab_label = make_translated_label(playlist_all_tab, app::TextId::PlaylistTab, ColorRole::OnPrimary);
-lv_obj_set_style_text_font(playlist_all_tab_label, &fusionbeat_font_latin_12, 0);
-lv_obj_set_style_text_letter_space(playlist_all_tab_label, 0, 0);
-lv_obj_center(playlist_all_tab_label);
-bind_control(app::ui_contract::ControlId::OpenPlaylist, playlist_all_tab);
-add_focus(group, playlist_all_tab);
-playlist_favorites_tab = lv_button_create(header);
-lv_obj_set_size(playlist_favorites_tab, 90, 15);
-lv_obj_set_pos(playlist_favorites_tab, 114, 0);
-themed_background(playlist_favorites_tab, ColorRole::Primary);
-themed_background(playlist_favorites_tab, ColorRole::Active, LV_STATE_CHECKED);
-lv_obj_set_style_radius(playlist_favorites_tab, 3, 0);
-lv_obj_set_style_pad_all(playlist_favorites_tab, 0, 0);
-skin_adapter.bindAction(playlist_favorites_tab, app::ui_contract::ActionId::OpenFavorites);
-playlist_favorites_tab_label = make_translated_label(playlist_favorites_tab, app::TextId::FavoritesTab, ColorRole::OnPrimary);
-lv_obj_set_style_text_font(playlist_favorites_tab_label, &fusionbeat_font_latin_12, 0);
-lv_obj_set_style_text_letter_space(playlist_favorites_tab_label, 0, 0);
-lv_obj_center(playlist_favorites_tab_label);
-bind_control(app::ui_contract::ControlId::OpenFavorites, playlist_favorites_tab);
-add_focus(group, playlist_favorites_tab);
-lv_obj_t* page_clock = make_label(header, "--:--", ColorRole::Text);
-lv_obj_set_size(page_clock, 46, 15);
-lv_obj_set_pos(page_clock, 207, 1);
-lv_obj_set_style_text_font(page_clock, &fusionbeat_font_latin_12, 0);
-lv_obj_set_style_text_letter_space(page_clock, 0, 0);
-lv_obj_set_style_text_align(page_clock, LV_TEXT_ALIGN_RIGHT, 0);
-bind_value(app::ui_contract::ValueId::Clock, page_clock);
+    lv_obj_t* back_btn = make_icon_button(
+        header, LV_SYMBOL_LEFT, 16, 15,
+        app::ui_contract::ControlId::Back,
+        app::ui_contract::ActionId::Back, group);
+    lv_obj_set_pos(back_btn, 0, 0);
+    style_header_button(back_btn);
+
+ auto draw_mini_tab_cb = [](lv_event_t* e) {
+        lv_obj_t* btn = lv_event_get_target_obj(e);
+        lv_layer_t* layer = lv_event_get_layer(e);
+        lv_obj_t* lbl = static_cast<lv_obj_t*>(lv_event_get_user_data(e));
+        if (!btn || !layer || !lbl) return;
+        const char* raw = lv_label_get_text(lbl);
+        if (!raw) return;
+        char txt[32]{};
+        size_t out = 0;
+        for (size_t i = 0; raw[i] && out + 1 < sizeof(txt); ++i) {
+            const unsigned char ch = static_cast<unsigned char>(raw[i]);
+            if (ch == 0xC3 && raw[i + 1]) {
+                const unsigned char n = static_cast<unsigned char>(raw[++i]);
+                if (n == 0x81 || n == 0xA1) txt[out++] = 'A';
+                else if (n == 0x89 || n == 0xA9) txt[out++] = 'E';
+                else if (n == 0x8D || n == 0xAD) txt[out++] = 'I';
+                else if (n == 0x93 || n == 0xB3 || n == 0x96 || n == 0xB6) txt[out++] = 'O';
+                else if (n == 0x9A || n == 0xBA || n == 0x9C || n == 0xBC) txt[out++] = 'U';
+                continue;
+            }
+            if (ch == 0xC5 && raw[i + 1]) {
+                const unsigned char n = static_cast<unsigned char>(raw[++i]);
+                if (n == 0x90 || n == 0x91) txt[out++] = 'O';
+                else if (n == 0xB0 || n == 0xB1) txt[out++] = 'U';
+                continue;
+            }
+            if (ch >= 32 && ch < 127) txt[out++] = static_cast<char>(ch);
+        }
+        txt[out] = '\0';
+        lv_area_t area{};
+        lv_obj_get_coords(btn, &area);
+        const bool inv = lv_obj_has_state(btn, LV_STATE_CHECKED) || lv_obj_has_state(btn, LV_STATE_FOCUS_KEY);
+        const int32_t text_w = out > 0 ? static_cast<int32_t>(out) * 6 - 1 : 0;
+        const int32_t x = area.x1 + std::max<int32_t>(2, (lv_area_get_width(&area) - text_w) / 2);
+        const int32_t y = area.y1 + (lv_area_get_height(&area) - 7) / 2;
+        oled_draw_mini_text(layer, x, y, txt, inv ? lv_color_black() : lv_color_white(), area);
+    };
+
+    playlist_all_tab = lv_button_create(header);
+    lv_obj_set_size(playlist_all_tab, 114, 15);
+    lv_obj_set_pos(playlist_all_tab, 18, 0);
+    lv_obj_set_style_bg_color(playlist_all_tab, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(playlist_all_tab, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(playlist_all_tab, lv_color_white(), 0);
+    lv_obj_set_style_border_width(playlist_all_tab, 1, 0);
+    lv_obj_set_style_bg_color(playlist_all_tab, lv_color_white(), LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(playlist_all_tab, lv_color_white(), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_radius(playlist_all_tab, 2, 0);
+    lv_obj_set_style_pad_all(playlist_all_tab, 0, 0);
+    skin_adapter.bindAction(playlist_all_tab, app::ui_contract::ActionId::OpenPlaylist);
+    playlist_all_tab_label = make_translated_label(playlist_all_tab, app::TextId::PlaylistTab, ColorRole::Text);
+    lv_obj_set_hidden(playlist_all_tab_label, true);
+    lv_obj_add_event_cb(playlist_all_tab, draw_mini_tab_cb, LV_EVENT_DRAW_MAIN_END, playlist_all_tab_label);
+    bind_control(app::ui_contract::ControlId::OpenPlaylist, playlist_all_tab);
+    add_focus(group, playlist_all_tab);
+
+    playlist_favorites_tab = lv_button_create(header);
+    lv_obj_set_size(playlist_favorites_tab, 78, 15);
+    lv_obj_set_pos(playlist_favorites_tab, 134, 0);
+    lv_obj_set_style_bg_color(playlist_favorites_tab, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(playlist_favorites_tab, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_color(playlist_favorites_tab, lv_color_white(), 0);
+    lv_obj_set_style_border_width(playlist_favorites_tab, 1, 0);
+    lv_obj_set_style_bg_color(playlist_favorites_tab, lv_color_white(), LV_STATE_CHECKED);
+    lv_obj_set_style_bg_color(playlist_favorites_tab, lv_color_white(), LV_STATE_FOCUS_KEY);
+    lv_obj_set_style_radius(playlist_favorites_tab, 2, 0);
+    lv_obj_set_style_pad_all(playlist_favorites_tab, 0, 0);
+    skin_adapter.bindAction(playlist_favorites_tab, app::ui_contract::ActionId::OpenFavorites);
+    playlist_favorites_tab_label = make_translated_label(playlist_favorites_tab, app::TextId::FavoritesTab, ColorRole::Text);
+    lv_obj_set_hidden(playlist_favorites_tab_label, true);
+    lv_obj_add_event_cb(playlist_favorites_tab, draw_mini_tab_cb, LV_EVENT_DRAW_MAIN_END, playlist_favorites_tab_label);
+    bind_control(app::ui_contract::ControlId::OpenFavorites, playlist_favorites_tab);
+    add_focus(group, playlist_favorites_tab);
+    lv_obj_t* page_clock = make_label(header, "--:--", ColorRole::Text);
+    lv_obj_set_size(page_clock, 40, 15);
+    lv_obj_set_pos(page_clock, 214, 1);
+    lv_obj_set_style_text_color(page_clock, lv_color_white(), 0);
+    lv_obj_set_style_text_font(page_clock, &fusionbeat_font_latin_12, 0);
+    lv_obj_set_style_text_letter_space(page_clock, 0, 0);
+    lv_obj_set_style_text_align(page_clock, LV_TEXT_ALIGN_RIGHT, 0);
+    bind_value(app::ui_contract::ValueId::Clock, page_clock);
+
+
 playlist_status_label = make_translated_label(root, app::TextId::PlaylistLoading, ColorRole::Muted);
 lv_obj_set_size(playlist_status_label, 252, 16);
 lv_obj_set_pos(playlist_status_label, 1, 24);
@@ -837,7 +988,7 @@ lv_obj_set_pos(list, 0, 17);
 themed_background(list, ColorRole::Surface);
 lv_obj_set_style_border_width(list, 0, 0);
 lv_obj_set_style_pad_all(list, 1, 0);
-lv_obj_set_style_pad_row(list, 2, 0);
+lv_obj_set_style_pad_row(list, 1, 0);
 lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
 lv_obj_set_scroll_dir(list, LV_DIR_VER);
 struct OledMenuItem {
@@ -862,7 +1013,7 @@ constexpr OledMenuItem items[] = {
     lv_obj_set_style_bg_color(list, lv_color_black(), 0);
     for (const auto& item : items) {
         lv_obj_t* btn = lv_button_create(list);
-        lv_obj_set_size(btn, 246, 18);
+        lv_obj_set_size(btn, 246, 14);
         lv_obj_set_style_bg_color(btn, lv_color_black(), 0);
         lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
         lv_obj_set_style_border_color(btn, lv_color_make(70, 70, 70), 0);
