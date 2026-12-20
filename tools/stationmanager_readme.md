@@ -26,6 +26,14 @@ Keep the audio stream address in **Link**. In **META ID / URL**, use an HTTP or 
 
 Station Manager and the WebUI **Playlist editor** use the same fifth column in tab-separated FusionBeat V3 CSV files. Both preserve URLs when importing, saving and backing up playlists. Use Station Manager 0.5 or later for playlists containing metadata URLs, as older versions may discard them.
 
+### Which source should you use?
+
+This is the recommended order. The radio follows your **META ID / URL** setting and does not switch sources automatically.
+
+1. **Embedded stream metadata (ICY or Ogg).** Start with the field blank. If the artist and title update correctly when the track changes, you’re all set. The metadata arrives with the audio, so the radio makes no extra network requests.
+2. **Icecast META URL.** If the title is missing or stops updating, try [Find META URL](#find-meta-url). The radio checks the status page about every 20 seconds. When the server returns data for just the selected stream, the response is usually much smaller than the full MyOnlineRadio list.
+3. **MyOnlineRadio ID.** If you can’t find a reliable Icecast source, enter the station’s numeric ID. About every 15 seconds, the radio downloads the current track titles for multiple stations and uses the ID to find yours. This usually uses more data.
+
 ## Find META URL
 
 Starting with Station Manager 0.6, your PC can search public Icecast status pages. The search skips stations that already have a META ID or URL. **Apply** also leaves existing values untouched.

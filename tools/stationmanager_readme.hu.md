@@ -26,6 +26,14 @@ A **Link** mezőben maradjon a hallgatni kívánt adás címe. A **META ID / URL
 
 A Station Manager és a WebUI **Playlist editor** ugyanazt az ötödik oszlopot használja a tabulátorokkal tagolt FusionBeat V3 CSV-fájlban. Az URL importáláskor, mentéskor és biztonsági másolat készítésekor is megmarad. URL-eket tartalmazó listához legalább a Station Manager 0.5-ös verzióját használd, mert a régebbi verziók törölhetik a címeket.
 
+### Melyik forrást válaszd?
+
+Az alábbi sorrend ajánlás. A rádió a **META ID / URL** mező beállítását követi, és nem vált automatikusan másik forrásra.
+
+1. **Az adásba ágyazott metaadatok (ICY vagy Ogg).** Először hagyd üresen a mezőt. Ha az előadó és a dalcím számváltáskor helyesen frissül, nincs további teendőd. Az adatok a hanggal együtt érkeznek, így nincs szükség külön hálózati kérésre.
+2. **Icecast META URL.** Ha a dalcím hiányzik vagy nem frissül, próbáld ki a [Find META URL](#find-meta-url) keresőt. A rádió körülbelül 20 másodpercenként kérdezi le a státuszoldalt. Ha a szerver csak a kiválasztott adás adatait küldi vissza, a válasz általában jóval kisebb a MyOnlineRadio teljes listájánál.
+3. **MyOnlineRadio ID.** Ha nincs megbízható Icecast-forrás, add meg az állomás számos azonosítóját. A rádió körülbelül 15 másodpercenként letölti több állomás aktuális dalcímeit, majd az azonosító alapján kikeresi a megfelelő adást. Ez általában nagyobb adatforgalommal jár.
+
 ## Find META URL
 
 A Station Manager 0.6-os verziójától a számítógép megkeresi a nyilvános Icecast státuszoldalakat. A keresés csak az üres META mezőket vizsgálja. A meglévő azonosítókat és URL-eket az **Apply** sem írja felül.
