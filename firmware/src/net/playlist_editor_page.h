@@ -6,7 +6,7 @@ inline constexpr char kPlaylistEditorPage[] = R"FB_EDITOR(<!doctype html>
 :root {
   color-scheme:dark; --bg:#090e16; --panel:#111a27; --panel2:#172334; --line:#293a50;
   --text:#edf5ff; --muted:#95a8bd; --blue:#03a9f4; font:15px system-ui,-apple-system,Segoe UI,sans-serif;
-  --columns:32px minmax(150px,1.2fr) minmax(225px,2fr) 58px minmax(94px,.8fr) 82px 75px 128px;
+  --columns:32px minmax(150px,1.2fr) minmax(225px,2fr) 58px minmax(94px,.8fr) minmax(120px,1fr) 75px 128px;
 }
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text)}
@@ -43,7 +43,7 @@ button.danger{color:#ffc3ca;border-color:#773945}
 .test-play.stopping::before{left:14px;top:13px;width:15px;height:15px;border:0;background:currentColor}
 .actions{display:flex;gap:4px}.actions button{padding:5px 8px;min-width:40px}
 .empty{text-align:center;padding:25px;color:var(--muted);background:var(--panel);border-radius:12px}
-@media(max-width:1080px){
+@media(max-width:1120px){
   .station{grid-template-columns:36px 1fr 1fr}
   .column-head{display:none}.list-scroll{scroll-padding-top:4px}
   .field label{display:block;color:var(--muted);font-size:.74rem;margin:0 0 3px}
@@ -70,9 +70,9 @@ button.danger{color:#ffc3ca;border-color:#773945}
 <div class="toolbar"><input id="search" type="search" aria-label="Keresés névben vagy URL-ben" placeholder="Keresés névben vagy URL-ben"><button id="add">＋ Állomás</button><button id="import">CSV betöltése</button><input id="file" type="file" accept=".csv,.tsv,text/plain" hidden><button id="backup">Biztonsági másolat</button><button class="primary" id="save" disabled>Mentés</button></div>
 <div class="summary"><p id="status" role="status" aria-live="polite">Playlist betöltése…</p><p id="count"></p></div>
 <main class="list-scroll" id="list-scroll" aria-label="Playlist editor" tabindex="0">
-<div class="column-head" aria-hidden="true"><span>#</span><span>Név</span><span>Stream URL</span><span class="favorite">Kedvenc</span><span>Műfaj</span><span>META ID</span><span>Gain dB</span></div>
+<div class="column-head" aria-hidden="true"><span>#</span><span>Név</span><span>Stream URL</span><span class="favorite">Kedvenc</span><span>Műfaj</span><span>META ID / URL</span><span>Gain dB</span></div>
 <div class="stations" id="stations"></div>
-<p class="note">Mezők: név, HTTPS/HTTP stream URL, kedvenc, műfaj, MyOnlineRadio ID és a tanult automatikus gain. A gain üresen hagyható; a FusionBeat hallgatás közben megtanulja és exportkor visszaírja.</p></main></div>
+<p class="note">Mezők: név, HTTPS/HTTP stream URL, kedvenc, műfaj, MyOnlineRadio ID / Icecast JSON URL és a tanult automatikus gain. A gain üresen hagyható; a FusionBeat hallgatás közben megtanulja és exportkor visszaírja.</p></main></div>
 <script src="/i18n.js"></script><script>'use strict';const $=id=>document.getElementById(id),tr=text=>window.fbTr?window.fbTr(text):text;const SCHEMA='#FUSIONBEAT_PLAYLIST_V3',GENRES=['','Custom','Pop','Blues','Rock','Metal','Jazz','Country','Reggae','Swing','Voice','Soul','DrumAndBass','Techno','Disco'];let rows=[],comments=[],dirty=false,saving=false,editNumber=0,noticeNumber=0,lastRevision,awaitingRevision,browserPreview=null,browserPreviewButton=null;const enc=new TextEncoder(),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function message(s,error=false) {
   awaitingRevision=undefined;
@@ -121,10 +121,12 @@ function stationCard(r, i) {
   const no = document.createElement('span');
   no.textContent = i+1;
   const name = input(r[0],'',tr('Rádió neve')), url = input(r[1],'','https://…');
-  const meta = input(r[4],'','pl. 17'), gain = input(r[5],'','pl. -2.5');
+  const meta = input(r[4],'','ID / https://…'), gain = input(r[5],'','pl. -2.5');
   for (const [node,col] of [[name,0],[url,1],[meta,4],[gain,5]]) {
     node.oninput = () => { r[col]=node.value; mark(); };
   }
+  meta.title = 'MyOnlineRadio ID / Icecast status-json.xsl URL';
+  meta.onblur = () => { meta.value = r[4] = meta.value.trim(); };
   url.onblur = () => { url.value = r[1] = url.value.trim(); };
   const fav = document.createElement('input');
   fav.type='checkbox';
@@ -143,7 +145,7 @@ function stationCard(r, i) {
   }
   card.append(no,actionField(tr('Név'),name,()=>playOnRadio(i),tr('Lejátszás a rádión'),'name'),
     actionField('Stream URL',url,button=>playInBrowser(url.value,button),tr('Lejátszás a böngészőben'),'url'),
-    field(tr('Kedvenc'),fav,'favorite'),field(tr('Műfaj'),genre,'genre'),field('META ID',meta,'meta'),
+    field(tr('Kedvenc'),fav,'favorite'),field(tr('Műfaj'),genre,'genre'),field('META ID / URL',meta,'meta'),
     field('Gain dB',gain,'gain'),actions);
   return card;
 }
@@ -156,7 +158,15 @@ function revealRow(index, selector) {
 function move(i,d){let j=i+d;if(j<0||j>=rows.length)return;[rows[i],rows[j]]=[rows[j],rows[i]];mark();render();revealRow(j,d<0?'.actions button:first-child':'.actions button:nth-child(2)')}function remove(i){if(confirm(`Törlöd?\n${rows[i][0]}`)){rows.splice(i,1);mark();render()}}
 function validate(){if(!rows.length||rows.length>512)throw Error('A lista 1–512 állomást tartalmazhat.');rows.forEach((r,i)=>{
   r[1] = r[1].trim();
-  if(!r[0]||enc.encode(r[0]).length>95)throw Error(`${i+1}. sor: hibás név.`);try{let u=new URL(r[1]);if(!/^https?:$/.test(u.protocol))throw 0}catch{throw Error(`${i+1}. sor: hibás HTTP(S) URL.`)}if(!['0','1'].includes(r[2]))throw Error(`${i+1}. sor: hibás kedvenc mező.`);if(!GENRES.includes(r[3]))throw Error(`${i+1}. sor: ismeretlen műfaj.`);if(r[4]&&!/^\d{1,9}$/.test(r[4]))throw Error(`${i+1}. sor: hibás META ID.`);if(r[5]&&(isNaN(r[5])||Number(r[5])< -15||Number(r[5])>6))throw Error(`${i+1}. sor: a gain -15 és +6 dB között lehet.`)})}
+  r[4] = r[4].trim();
+  if (r[4] && !/^\d{1,9}$/.test(r[4])) {
+    try {
+      const u = new URL(r[4]);
+      if (!/^https?:\/\/[^/:?#]/.test(r[4]) || /[^\x21-\x7e]|[#\\]/.test(r[4]) ||
+          u.username || u.password || r[4].length > 255) throw Error();
+    } catch { throw Error('#'+(i+1)+' – META: MyOnlineRadio ID / Icecast HTTP(S) URL (max. 255)'); }
+  }
+  if(!r[0]||enc.encode(r[0]).length>95)throw Error(`${i+1}. sor: hibás név.`);try{let u=new URL(r[1]);if(!/^https?:$/.test(u.protocol))throw 0}catch{throw Error(`${i+1}. sor: hibás HTTP(S) URL.`)}if(!['0','1'].includes(r[2]))throw Error(`${i+1}. sor: hibás kedvenc mező.`);if(!GENRES.includes(r[3]))throw Error(`${i+1}. sor: ismeretlen műfaj.`);if(r[5]&&(isNaN(r[5])||Number(r[5])< -15||Number(r[5])>6))throw Error(`${i+1}. sor: a gain -15 és +6 dB között lehet.`)})}
 async function load(){try{if(!await editorAllowed())return;let r=await fetch('/api/playlist',{cache:'no-store'});if(!r.ok)throw Error(`HTTP ${r.status}`);parse(await r.text());dirty=false;$('save').disabled=true;render();message(tr('Playlist betöltve.'))}catch(e){message(e.message,true)}}
 
 async function save() {

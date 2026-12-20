@@ -54,7 +54,9 @@ A **DAC and amplifier → MCLK GPIO (optional)** mezőbe annak a szabad ESP-kime
 ## Állomások kezelése
 
 - A `tools/FusionBeatStationManager.exe` a lejátszási listák és az állomáslogók kezelésére szolgál. [Részletes bemutató](../tools/stationmanager_readme.hu.md)
-- A `tools/MyOnlineRadioIdLookup.exe` keresőmezőjébe írd be például, hogy **petőfi**, majd nyomj Entert. Jelölj ki egy találatot, és válaszd az **Copy ID** gombot. Az azonosítót a WebUI **Playlist editor** felületén illeszd a megfelelő adó MyOnlineRadio mezőjébe. A kereső a magyar MyOnlineRadio állomáslinkjeit is elfogadja. A funkció a hiányos, vagy üres META adatok pótlására szolgál (pl.: Petőfi rádió, Retró rádió, Rádió1, stb.)
+- Ha hiányzik vagy hibás a dalcím, a WebUI **Playlist editor** nézetében vagy a Station Managerben töltsd ki az állomás **META ID / URL** mezőjét. Üresen hagyva a rádió az adásba ágyazott adatokat használja.
+- **Icecast** esetén a Station Manager [Find META URL](../tools/stationmanager_readme.hu.md#find-meta-url) menüjében kereshetsz működő státuszcímet. A keresés után a **Write to radio** gombbal küldheted át a módosított listát.
+- **MyOnlineRadio** esetén a `tools/MyOnlineRadioIdLookup.exe` keresőmezőjébe írj be egy nevet (például **Petőfi**) vagy egy magyar MyOnlineRadio-állomáslinket, majd nyomj Entert. Jelöld ki a találatot, kattints a **Copy ID** gombra, és illeszd be a számot a **META ID / URL** mezőbe. A WebUI-ban a **Mentés** gombbal rögzítsd a változást.
 
 ## Enkóderek és nyomógombok
 

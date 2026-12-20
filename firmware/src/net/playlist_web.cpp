@@ -124,11 +124,7 @@ bool validateRow(char* line, size_t length, size_t& stations,
         return false;
     if (fields > 4) {
         const char* id = columns[4];
-        if (std::strlen(id) > 9) return false;
-        while (*id) {
-            if (*id < '0' || *id > '9') return false;
-            ++id;
-        }
+        if (!net::validMetadataSource(id, std::strlen(id))) return false;
     }
     if (fields > 5 && columns[5][0]) {
         char* end = nullptr;

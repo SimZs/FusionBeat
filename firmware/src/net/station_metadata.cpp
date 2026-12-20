@@ -9,6 +9,7 @@
 #include "esp_heap_caps.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
+#include "cJSON.h"
 #include "esp_timer.h"
 
 namespace {
@@ -137,17 +138,109 @@ bool parseTitle(const char* body, const char* id, char* title, size_t capacity) 
     }
     return false;
 }
+
+// Some Icecast relays re-encode UTF-8 bytes as Latin-1. Only collapse
+// complete double-encoded two-byte characters, leaving native accents alone.
+void repairRelayText(char* text) {
+    auto* out = reinterpret_cast<unsigned char*>(text);
+    auto* in = out;
+    while (*in) {
+        if (in[0] == 0xc3 && in[1] >= 0x82 && in[1] <= 0x9f &&
+            in[2] == 0xc2 && in[3] >= 0x80 && in[3] <= 0xbf) {
+            *out++ = in[1] + 0x40;
+            *out++ = in[3];
+            in += 4;
+        } else {
+            *out++ = *in++;
+        }
+    }
+    *out = 0;
+}
+
+// Bound nesting before invoking the recursive JSON parser on a remote document.
+bool parseIcecast(const char* body, const net::ExternalMetadataSource& source,
+                  char* title, size_t capacity) {
+    bool quoted=false;
+    int depth=0;
+    for (const char* p=body; *p; ++p) {
+        if (quoted && *p=='\\' && p[1]) { ++p; continue; }
+        if (*p=='"') quoted=!quoted;
+        if (quoted) continue;
+        if ((*p=='{' || *p=='[') && ++depth>8) return false;
+        if ((*p=='}' || *p==']') && --depth<0) return false;
+    }
+    if (quoted || depth) return false;
+    auto get = cJSON_GetObjectItemCaseSensitive;
+    cJSON* root=cJSON_ParseWithOpts(body,nullptr,true);
+    if (!root) return false;
+    auto parse = [&]() {
+        auto* item=get(get(root,"icestats"),"source");
+        if (cJSON_IsArray(item)) {
+            const char* mount=std::strstr(source.id,"?mount=");
+            if (!mount) mount=std::strstr(source.id,"&mount=");
+            const char* scheme=std::strstr(source.stream_url,"://");
+            mount=mount ? mount+7 : scheme ? std::strchr(scheme+3,'/') : nullptr;
+            if (!mount || *mount!='/') return false;
+            const size_t n=std::strcspn(mount,"?&#");
+            cJSON* match=nullptr;
+            cJSON* entry=nullptr;
+            cJSON_ArrayForEach(entry,item) {
+                const char* url=cJSON_GetStringValue(get(entry,"listenurl"));
+                const char* sep=url ? std::strstr(url,"://") : nullptr;
+                const char* path=sep ? std::strchr(sep+3,'/') : nullptr;
+                if (path && std::strcspn(path,"?#")==n && !std::strncmp(path,mount,n)) {
+                    if (match) return false;
+                    match=entry;
+                }
+            }
+            item=match;
+        }
+        auto trim=[](char* s) {
+            if (!s) return s;
+            repairRelayText(s);
+            while (*s && static_cast<unsigned char>(*s)<=32) ++s;
+            char* end=s+std::strlen(s);
+            while (end>s && static_cast<unsigned char>(end[-1])<=32) *--end=0;
+            for (char* p=s; *p; ++p) if (static_cast<unsigned char>(*p)<32) *p=' ';
+            return s;
+        };
+        char* track=cJSON_GetStringValue(get(item,"title"));
+        if (!track) return false;
+        if (auto* suffix=std::strstr(track,">> ")) {
+            if (suffix==track || suffix[-1]==' ') *suffix=0;
+        }
+        track=trim(track);
+        if (!*track) return true;
+        const char* artist=trim(cJSON_GetStringValue(get(item,"artist")));
+        int len=artist && *artist ? std::snprintf(title,capacity,"%s - %s",artist,track)
+                                  : std::snprintf(title,capacity,"%s",track);
+        if (len>=static_cast<int>(capacity)) {
+            size_t i=capacity-1;
+            while (i && (static_cast<unsigned char>(title[i-1])&0xc0)==0x80) --i;
+            if (i) {
+                unsigned char lead=title[i-1];
+                size_t width=lead<0x80 ? 1 : lead<0xe0 ? 2 : lead<0xf0 ? 3 : 4;
+                if (capacity-i < width) title[i-1]=0;
+            }
+        }
+        return len>0;
+    };
+    const bool ok=parse();
+    cJSON_Delete(root);
+    return ok;
+}
 } // namespace
 
 namespace net {
 
 ExternalMetadataSource externalMetadataSource(const Station& station) {
-    if (station.myonlineradio_id[0]) return {station.myonlineradio_id, kSiteReferer};
+    if (station.metadata_source[0]=='h') return {station.metadata_source,nullptr,station.url};
+    if (station.metadata_source[0]) return {station.metadata_source,kSiteReferer};
     return {};
 }
 
 bool fetchExternalMetadata(const ExternalMetadataSource& source, char* title, size_t capacity) {
-    if (!source.id || !source.referer || !title || !capacity) return false;
+    if (!source.id || !title || !capacity) return false;
     title[0] = '\0';
     auto* body = static_cast<char*>(heap_caps_malloc(kMaximumResponse + 1, MALLOC_CAP_SPIRAM));
     if (!body) return false;
@@ -155,7 +248,7 @@ bool fetchExternalMetadata(const ExternalMetadataSource& source, char* title, si
     std::snprintf(url, sizeof(url), "%s?_=%llu", kEndpoint,
                   static_cast<unsigned long long>(esp_timer_get_time() / 1000));
     esp_http_client_config_t config{};
-    config.url = url;
+    config.url = source.stream_url ? source.id : url;
     config.timeout_ms = 2500;
     config.buffer_size = 2048;
     config.crt_bundle_attach = esp_crt_bundle_attach;
@@ -165,8 +258,10 @@ bool fetchExternalMetadata(const ExternalMetadataSource& source, char* title, si
     if (client) {
         esp_http_client_set_header(client, "Accept", "application/json");
         esp_http_client_set_header(client, "Accept-Encoding", "identity");
-        esp_http_client_set_header(client, "Referer", source.referer);
-        esp_http_client_set_header(client, "X-Requested-With", "XMLHttpRequest");
+        if (source.referer) {
+            esp_http_client_set_header(client, "Referer", source.referer);
+            esp_http_client_set_header(client, "X-Requested-With", "XMLHttpRequest");
+        }
         const esp_err_t open_result = esp_http_client_open(client, 0);
         if (open_result == ESP_OK) {
             const int64_t length = esp_http_client_fetch_headers(client);
@@ -185,10 +280,11 @@ bool fetchExternalMetadata(const ExternalMetadataSource& source, char* title, si
                 }
                 body[used] = '\0';
                 const bool complete = used > 0 && esp_http_client_is_complete_data_received(client);
-                success = complete && parseTitle(body, source.id, title, capacity);
+                success = complete && (source.stream_url ? parseIcecast(body, source, title, capacity)
+                                                        : parseTitle(body, source.id, title, capacity));
                 if (!success) {
                     ESP_LOGW(kTag, "metadata ID=%s response: bytes=%u complete=%d title=%d",
-                             source.id, static_cast<unsigned>(used), complete, title[0] != '\0');
+                             source.stream_url ? "Icecast" : source.id, static_cast<unsigned>(used), complete, title[0] != '\0');
                 }
             } else {
                 ESP_LOGW(kTag, "metadata HTTP %d, length=%lld", status,
@@ -197,11 +293,11 @@ bool fetchExternalMetadata(const ExternalMetadataSource& source, char* title, si
             esp_http_client_close(client);
         } else {
             ESP_LOGW(kTag, "metadata ID=%s HTTPS open failed: %s",
-                     source.id, esp_err_to_name(open_result));
+                     source.stream_url ? "Icecast" : source.id, esp_err_to_name(open_result));
         }
         esp_http_client_cleanup(client);
     } else {
-        ESP_LOGW(kTag, "metadata ID=%s HTTP client allocation failed", source.id);
+        ESP_LOGW(kTag, "metadata ID=%s HTTP client allocation failed", source.stream_url ? "Icecast" : source.id);
     }
     heap_caps_free(body);
     return success;

@@ -54,7 +54,9 @@ Under **DAC and amplifier → MCLK GPIO (optional)**, enter the free ESP output 
 ## Managing stations
 
 - Use `tools/FusionBeatStationManager.exe` to manage playlists and station logos. [Station Manager guide](../tools/stationmanager_readme.md)
-- In `tools/MyOnlineRadioIdLookup.exe`, search for a station such as **Petőfi**, then press Enter. Select a result, choose **Copy ID**, and paste it into that station’s MyOnlineRadio field in the WebUI **Playlist editor**. The lookup also accepts Hungarian MyOnlineRadio station links. Use it to supply missing or incomplete metadata for stations such as Petőfi Rádió, Retro Rádió and Rádió 1.
+- If a track title is missing or incorrect, edit **META ID / URL** in the WebUI **Playlist editor** or in Station Manager. Leave the field blank to use metadata embedded in the stream.
+- For **Icecast**, use [Find META URL](../tools/stationmanager_readme.md#find-meta-url) in Station Manager to find a status URL. Choose **Write to radio** to send the updated playlist to the radio.
+- For **MyOnlineRadio**, open `tools/MyOnlineRadioIdLookup.exe`, enter a station name such as **Petőfi** or a Hungarian MyOnlineRadio station link and press Enter. Select a result, choose **Copy ID** and paste the number into **META ID / URL**. In the WebUI, choose **Save** to apply the change.
 
 ## Rotary encoders and push buttons
 

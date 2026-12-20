@@ -70,6 +70,8 @@ For the **SSD1322** grayscale OLED display, the installer automatically selects 
 
 Edit stations directly in the radio’s WebUI. Station Manager for Windows lets you upload playlists and station logos. Its built-in Radio Browser search lets you browse stations around the world by category.
 
+If a stream shows no track title or keeps displaying the same song, enter a MyOnlineRadio ID or an Icecast status URL in **META ID / URL** in the WebUI or Station Manager. Use [Find META URL](tools/stationmanager_readme.md#find-meta-url) in Station Manager to search for Icecast sources for selected stations or the entire playlist. The search skips entries that already have an ID or URL.
+
 | Folder | Contents |
 | --- | --- |
 | [firmware](firmware/) | ESP-IDF firmware and PlatformIO build environments |

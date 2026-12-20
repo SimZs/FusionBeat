@@ -1414,7 +1414,7 @@ bool RadioStream::playOnce(const net::Station* station,
     context.external_metadata = metadata_source.id != nullptr;
     if (context.external_metadata) {
         ESP_LOGI(kMetadataTag, "station %u external META ID=%s",
-                 static_cast<unsigned>(index + 1), metadata_source.id);
+                 static_cast<unsigned>(index + 1), metadata_source.stream_url ? "Icecast" : metadata_source.id);
     }
     app::UiEvent initial_metadata{};
     initial_metadata.kind = app::UiEventKind::MetadataChanged;
@@ -2280,12 +2280,12 @@ void RadioStream::runMetadata() {
         }
         char title[96] = {};
         const bool fetched = net::fetchExternalMetadata(source, title, sizeof(title));
-        next_attempt = esp_timer_get_time() + (fetched ? kPollUs : kRetryUs);
+        next_attempt = esp_timer_get_time() + (fetched ? (source.stream_url ? 20000000LL : kPollUs) : kRetryUs);
         if (selected_revision != revision() || !enabled_.load(std::memory_order_acquire)) continue;
         if (!fetched) {
             ESP_LOGW(kMetadataTag,
                      "external META lookup failed for ID=%s; audio continues (internal=%u largest=%u)",
-                     source.id,
+                     source.stream_url ? "Icecast" : source.id,
                      static_cast<unsigned>(heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
                      static_cast<unsigned>(heap_caps_get_largest_free_block(
                          MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
@@ -2297,6 +2297,7 @@ void RadioStream::runMetadata() {
         app::UiEvent event{};
         event.kind = app::UiEventKind::MetadataChanged;
         event.generation = ui_generation_.load(std::memory_order_acquire);
+        if (!title[0]) event.text_id = app::TextId::NoTrackInfo;
         std::snprintf(event.text, sizeof(event.text), "%s", title);
         if (app::post_ui(event)) {
             std::snprintf(previous_title, sizeof(previous_title), "%s", title);

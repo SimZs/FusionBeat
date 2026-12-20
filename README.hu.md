@@ -70,6 +70,8 @@ Az **SSD1322** szürkeárnyalatos OLED kijelzőhöz a telepítő automatikusan k
 
 Az állomásokat közvetlenül a rádió webes felületén szerkesztheted. A Windows alatt futó Station Managerrel lejátszási listákat és állomáslogókat tölthetsz fel. A beépített Radio Browser keresővel kategóriák szerint böngészhetsz a világ rádióadói között.
 
+Ha az adásból hiányzik a dalcím, vagy mindig ugyanaz a szám látszik, a WebUI és a Station Manager **META ID / URL** mezőjében megadhatsz egy MyOnlineRadio-azonosítót vagy egy Icecast státuszcímet. A Station Manager [Find META URL](tools/stationmanager_readme.hu.md#find-meta-url) funkciója a kijelölt állomásokhoz vagy a teljes listához keres ilyen címeket. A kitöltött mezőket kihagyja.
+
 | Mappa | Tartalom |
 | --- | --- |
 | [firmware](firmware/) | ESP-IDF firmware és PlatformIO fordítási környezetek |

@@ -12,4 +12,29 @@
 
 <p align="center"><a href="../docs/images/stationmanager_add.png"><img src="../docs/images/stationmanager_add.png" alt="Állomás hozzáadása a Radio Browser keresőjével vagy az adás URL-jével" width="516"></a></p>
 
+## META ID / URL
+
+Kattints duplán az állomás **META ID / URL** cellájára. Új állomás felvételekor a **Manual URL** lapon is megtalálod ezt a mezőt.
+
+| A mező tartalma | Honnan érkezik az előadó és a dalcím? |
+| --- | --- |
+| Üres | Az adásba ágyazott metaadatokból |
+| 1–9 számjegy, például `198` | A MyOnlineRadio adatbázisából |
+| Icecast státuszcím, például `https://example.org/status-json.xsl?mount=/live` | A megadott szerver JSON-válaszából, körülbelül 20 másodpercenként frissítve |
+
+A **Link** mezőben maradjon a hallgatni kívánt adás címe. A **META ID / URL** mezőbe legfeljebb 255 ASCII karakterből álló HTTP- vagy HTTPS-címet írj. A szóközöket `%20` formában add meg. A cím ne tartalmazzon bejelentkezési adatokat vagy `#` utáni részt.
+
+A Station Manager és a WebUI **Playlist editor** ugyanazt az ötödik oszlopot használja a tabulátorokkal tagolt FusionBeat V3 CSV-fájlban. Az URL importáláskor, mentéskor és biztonsági másolat készítésekor is megmarad. URL-eket tartalmazó listához legalább a Station Manager 0.5-ös verzióját használd, mert a régebbi verziók törölhetik a címeket.
+
+## Find META URL
+
+A Station Manager 0.6-os verziójától a számítógép megkeresi a nyilvános Icecast státuszoldalakat. A keresés csak az üres META mezőket vizsgálja. A meglévő azonosítókat és URL-eket az **Apply** sem írja felül.
+
+1. Jelöld ki a keresendő állomásokat, majd válaszd a **Find META URL → Selected stations** menüpontot. A teljes listához válaszd a **Find META URL → Entire playlist** lehetőséget.
+2. Nézd meg a **Now playing** oszlopot. Az **Exact** találat a hallgatott adáshoz tartozik. Az **Alternative** ugyanazon a szerveren egy másik adásváltozatot jelöl, amely akár más műsort is sugározhat. Ha például a FLAC-adásból hiányzik a dalcím, ellenőrizd, hogy az MP3-változatban ugyanaz a szám szól-e.
+3. Dupla kattintással vagy a szóközbillentyűvel jelölj ki állomásonként egy forrást. A **Select exact matches** egyszerre kijelöli a pontos egyezéseket. A **Clear selection** törli a kijelölést.
+4. Az **Apply** a helyi listát módosítja. Az **Undo** egy lépésben visszavonja a módosításokat. A **Save list** fájlba menti a listát, a **Write to radio** pedig elküldi a rádióra.
+
+Ha nincs találat, előfordulhat, hogy a szerver nem tesz közzé státuszoldalt, vagy éppen nem küld dalcímet. Ilyenkor a mező üres marad.
+
 A StationManager eredeti megálmodója és megalkotója: **Scott Barber**

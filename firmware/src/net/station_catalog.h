@@ -14,11 +14,13 @@ struct Station {
     char name[96];
     char url[256];
     char genre[kGenreCapacity]; // Stable EQ genre code (for example Rock or Custom).
-    char myonlineradio_id[10]; // Optional fifth playlist field; empty means ICY metadata.
+    char metadata_source[256]; // Empty: embedded. Otherwise MyOnlineRadio ID or Icecast status URL.
     bool favorite = false; // FusionBeat V2 third field; never read from legacy EDGE lists.
     bool learned_gain_valid = false;
     int16_t learned_gain_tenths_db = 0; // FusionBeat V3 sixth field.
 };
+
+bool validMetadataSource(const char* value, size_t length);
 
 class StationCatalog final {
 public:

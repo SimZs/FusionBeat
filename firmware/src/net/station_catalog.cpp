@@ -12,6 +12,22 @@
 #include "net/edge_storage.h"
 #include "net/playlist_format.h"
 
+bool net::validMetadataSource(const char* value, size_t length) {
+    if (!length) return true;
+    if (length >= sizeof(Station::metadata_source)) return false;
+    const size_t start = length >= 8 && !std::memcmp(value,"https://",8) ? 8 :
+                         length >= 7 && !std::memcmp(value,"http://",7) ? 7 : 0;
+    if (!start) return length <= 9 && std::strspn(value,"0123456789") == length;
+    if (length == start || std::strchr("/:?#",value[start])) return false;
+    bool authority = true;
+    for (size_t i=start; i<length; ++i) {
+        const unsigned char c=value[i];
+        if (c=='/' || c=='?') authority=false;
+        if (c<=32 || c>=127 || c=='#' || c=='\\' || (authority && c=='@')) return false;
+    }
+    return true;
+}
+
 namespace {
 constexpr char kTag[] = "fusionbeat_playlist";
 constexpr char kPath[] = "/edgefs/data/fusionbeat_playlist.csv";
@@ -47,7 +63,7 @@ bool nextStation(FILE* file, net::Station& station, bool favorite_schema,
         std::memcpy(station.name, name, name_length + 1);
         std::memcpy(station.url, first_tab, url_length + 1);
         station.genre[0] = '\0';
-        station.myonlineradio_id[0] = '\0';
+        station.metadata_source[0] = '\0';
         station.favorite = false;
         station.learned_gain_valid = false;
         station.learned_gain_tenths_db = 0;
@@ -74,13 +90,9 @@ bool nextStation(FILE* file, net::Station& station, bool favorite_schema,
             if (fifth_field) {
                 const char* id = fifth_field + 1;
                 const size_t id_length = std::strcspn(id, "\t\r\n");
-                bool valid = id_length > 0 && id_length < sizeof(station.myonlineradio_id);
-                for (size_t i = 0; valid && i < id_length; ++i) {
-                    if (id[i] < '0' || id[i] > '9') valid = false;
-                }
-                if (valid) {
-                    std::memcpy(station.myonlineradio_id, id, id_length);
-                    station.myonlineradio_id[id_length] = '\0';
+                if (net::validMetadataSource(id, id_length)) {
+                    std::memcpy(station.metadata_source, id, id_length);
+                    station.metadata_source[id_length] = '\0';
                 }
                 char* sixth_field = std::strchr(fifth_field + 1, '\t');
                 if (gain_schema && sixth_field) {
