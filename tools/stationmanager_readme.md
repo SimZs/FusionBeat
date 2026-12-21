@@ -31,16 +31,44 @@ Station Manager and the WebUI **Playlist editor** use the same fifth column in t
 This is the recommended order. The radio follows your **META ID / URL** setting and does not switch sources automatically.
 
 1. **Embedded stream metadata (ICY or Ogg).** Start with the field blank. If the artist and title update correctly when the track changes, you’re all set. The metadata arrives with the audio, so the radio makes no extra network requests.
-2. **Icecast META URL.** If the title is missing or stops updating, try [Find META URL](#find-meta-url). The radio checks the status page about every 20 seconds. When the server returns data for just the selected stream, the response is usually much smaller than the full MyOnlineRadio list.
+2. **Icecast META URL.** If the title is missing or stops updating, try [META Manager](#meta-manager). The radio checks the status page about every 20 seconds. When the server returns data for just the selected stream, the response is usually much smaller than the full MyOnlineRadio list.
 3. **MyOnlineRadio ID.** If you can’t find a reliable Icecast source, enter the station’s numeric ID. About every 15 seconds, the radio downloads the current track titles for multiple stations and uses the ID to find yours. This usually uses more data.
 
-## Find META URL
+## META Manager
 
-Starting with Station Manager 0.6, your PC can search public Icecast status pages. The search skips stations that already have a META ID or URL. **Apply** also leaves existing values untouched.
+Station Manager 0.7 can check whether a stream supplies track titles and look for other sources. All checks run on your PC. **Existing META IDs and URLs are protected.** You can still see the stream’s own title for these stations, but the manager skips them when searching for external sources.
 
-1. Select the stations you want to check and choose **Find META URL → Selected stations**. To scan the whole list, choose **Find META URL → Entire playlist**.
-2. Check **Now playing**. An **Exact** result matches the audio stream. An **Alternative** points to another stream on the same server, which may carry a different programme. For example, if the FLAC stream has no track title, check that the MP3 stream is playing the same song.
-3. Double-click a result or press Space to select one source per station. **Select exact matches** selects matching streams in bulk. **Clear selection** clears the choices.
-4. Choose **Apply** to update the local list. **Undo** reverses the changes in one step. **Save list** writes a file to your PC and **Write to radio** sends the playlist to the radio.
+### Start a check
 
-If there are no results, the server may have no public status page or may not be sending a track title at the moment. The field stays blank.
+In **META Manager**, choose how often to check the stream. **One sample** gives you a quick reading. If you suspect a title is stuck, choose **Check again after 3 minutes** or **Check again after 5 minutes**.
+
+Then choose **Analyse selected stations** for the highlighted rows or **Analyse entire playlist** for the whole list.
+
+1. The manager reads ICY metadata or Ogg FLAC and Ogg Vorbis tags directly from the stream.
+2. If you requested a second check, it waits for the selected interval after the first pass, then compares the two samples.
+3. If the META field is empty and the manager could not verify a title change, it checks the stream’s server for an Icecast status page.
+4. If there is no direct match, it searches Radio Browser by station name and checks up to three other versions of the station. For example, an MP3 stream on a different server may provide titles for a FLAC stream.
+
+### Read the results
+
+| Status | Meaning |
+| --- | --- |
+| **Verified** | Two different, plausible track titles were detected. Listen to confirm that the title matches the audio. |
+| **Unverified** | Only one usable title was found, or the title stayed the same. The same song may still be playing. |
+| **Suspicious** | The text looks like a station name, an advert or an incomplete track title. |
+| **Missing** | The manager found no title in the sample. |
+| **Offline** | The manager could not sample the stream. Try again later. |
+
+If the stream supplies reliable titles, leave the META field blank. **Protected** means the station already has an ID or URL. You can change it manually.
+
+### Find META URL
+
+To check Icecast status pages only, open **META Manager → Quick Find META URL (Icecast only)** and choose **Selected stations** or **Entire playlist**.
+
+In either search, **Exact** indicates a source for the stream itself. An **Alternative** takes its title from a different stream. Compare the displayed title with what you hear before selecting it. A **Stream only** row shows a title but has no compatible Icecast URL, so it is for reference only.
+
+1. Double-click a source or press Space to select one source per station. **Select exact matches** selects direct matches in bulk. **Clear selection** clears your choices.
+2. **Apply** fills only empty META fields in your local list. **Undo** reverses the changes in one step.
+3. **Save list** saves a file on your PC. **Write to radio** sends the playlist to your radio.
+
+Station Manager was originally conceived and developed by **Scott Barber**.
