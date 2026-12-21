@@ -10,6 +10,8 @@ bool init_queues();
 bool post_ui(const UiEvent& event);
 bool receive_ui(UiEvent& event, TickType_t timeout);
 bool post_command(const Command& command);
+// The controller's regular queue is not consumed until provisioning finishes.
+bool take_boot_language(LanguageIndex& language, bool finish_boot = false);
 bool receive_command(Command& command, TickType_t timeout);
 uint32_t dropped_ui_events();
 // Optional, non-owning observer for lightweight side effects derived from UI

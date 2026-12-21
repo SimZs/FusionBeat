@@ -1969,7 +1969,8 @@ void language_dropdown_cb(lv_event_t* event) {
     if (!language_registry) return;
     lv_obj_t* dropdown = lv_event_get_target_obj(event);
     const uint32_t selected = lv_dropdown_get_selected(dropdown);
-    if (selected >= language_registry->count() || selected == current_language) return;
+    // A quick switch back can cancel an AP selection still waiting to be saved.
+    if (selected >= language_registry->count()) return;
     app::Command command{};
     command.kind = app::CommandKind::SetLanguage;
     command.language_index = static_cast<app::LanguageIndex>(selected);

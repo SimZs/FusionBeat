@@ -10,6 +10,9 @@ QueueHandle_t command_queue = nullptr;
 StaticQueue_t ui_queue_control{};
 StaticQueue_t command_queue_control{};
 std::atomic<uint32_t> dropped{0};
+constexpr int kNoLanguageRequest = -1;
+constexpr int kBootFinished = -2;
+std::atomic<int> boot_language{kNoLanguageRequest};
 constexpr size_t kUiObserverCount = 4;
 std::atomic<app::UiEventObserver> ui_observers[kUiObserverCount]{};
 std::atomic<void*> ui_observer_contexts[kUiObserverCount]{};
@@ -59,7 +62,22 @@ bool receive_ui(UiEvent& event, TickType_t timeout) {
 }
 
 bool post_command(const Command& command) {
+    if (command.kind == CommandKind::SetLanguage && command_queue) {
+        // Coalesce rapid selections while the boot loop owns the settings.
+        // If it just closed the slot, fall through to the regular queue.
+        int pending = boot_language.load();
+        while (pending != kBootFinished) {
+            if (boot_language.compare_exchange_weak(pending, command.language_index)) return true;
+        }
+    }
     return command_queue && xQueueSend(command_queue, &command, 0) == pdTRUE;
+}
+
+bool take_boot_language(LanguageIndex& language, bool finish_boot) {
+    const int pending = boot_language.exchange(finish_boot ? kBootFinished : kNoLanguageRequest);
+    if (pending < 0) return false;
+    language = static_cast<LanguageIndex>(pending);
+    return true;
 }
 
 bool receive_command(Command& command, TickType_t timeout) {

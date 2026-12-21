@@ -479,16 +479,32 @@ extern "C" void app_main() {
                                          );
     const bool web_ready = !wifi.reducedMode() && playlist_web.begin();
 
+    auto change_language = [](app::LanguageIndex index, uint32_t generation) {
+        app::UiEvent event{};
+        event.generation = generation;
+        if (settings.setLanguage(index)) {
+            event.kind = app::UiEventKind::LanguageChanged;
+            event.language_index = index;
+        } else {
+            event.kind = app::UiEventKind::StatusChanged;
+            event.text_id = app::TextId::SettingsSaveFailed;
+        }
+        app::post_ui(event);
+    };
+    app::LanguageIndex boot_language{};
     std::atomic<bool> boot_wifi_wanted{true};
     if (wifi_status == ESP_OK) {
         ESP_LOGI(kTag, "boot gate: waiting for a stable Wi-Fi connection or reduced mode");
         while (!wifi.reducedMode() && !wifi.connect(boot_wifi_wanted)) {
+            if (app::take_boot_language(boot_language)) change_language(boot_language, 0);
             vTaskDelay(pdMS_TO_TICKS(100));
         }
         wifi.completeBoot();
         ESP_LOGI(kTag, "boot gate: starting audio in %s mode",
                  wifi.reducedMode() ? "reduced" : "online");
     }
+    // Atomically hand over to normal command processing, including reduced mode.
+    if (app::take_boot_language(boot_language, true)) change_language(boot_language, 0);
     led_strip.setNetworkReady(true);
     const bool reduced_mode = wifi.reducedMode();
     const bool dlna_ready = dlna_started && !reduced_mode;
@@ -3627,16 +3643,7 @@ extern "C" void app_main() {
                 postStatus(app::TextId::SettingsSaveFailed, state.generation);
             }
         } else if (command.kind == app::CommandKind::SetLanguage) {
-            app::UiEvent event{};
-            event.generation = state.generation;
-            if (settings.setLanguage(command.language_index)) {
-                event.kind = app::UiEventKind::LanguageChanged;
-                event.language_index = command.language_index;
-            } else {
-                event.kind = app::UiEventKind::StatusChanged;
-                event.text_id = app::TextId::SettingsSaveFailed;
-            }
-            app::post_ui(event);
+            change_language(command.language_index, state.generation);
         } else if (command.kind == app::CommandKind::SetTheme) {
             app::UiEvent event{};
             event.generation = state.generation;
