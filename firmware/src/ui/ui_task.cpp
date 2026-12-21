@@ -11288,6 +11288,20 @@ bool build_wifi_qr_payload(const net::WifiSnapshot& wifi, char* out, size_t capa
     return append_wifi_qr(out, capacity, used, ";;", false);
 }
 
+#if LV_USE_QRCODE
+bool render_wifi_qr(const char* payload) {
+    // Keep the modules visibly black and the quiet zone and card white,
+    // independent of the UI theme and the panel's electrical inversion mode.
+    const bool reversed = visual_polarity_inverted();
+    const lv_color_t dark = reversed ? lv_color_white() : lv_color_black();
+    const lv_color_t light = reversed ? lv_color_black() : lv_color_white();
+    lv_obj_set_style_bg_color(wifi_qr_card, light, 0);
+    lv_qrcode_set_dark_color(wifi_qr_code, dark);
+    lv_qrcode_set_light_color(wifi_qr_code, light);
+    return lv_qrcode_update(wifi_qr_code, payload, std::strlen(payload)) == LV_RESULT_OK;
+}
+#endif
+
 void update_wifi_qr(const net::WifiSnapshot& wifi) {
 #if LV_USE_QRCODE
     if (!wifi_qr_card) return;
@@ -11307,12 +11321,10 @@ void update_wifi_qr(const net::WifiSnapshot& wifi) {
         if (!wifi_qr_code) return;
         lv_qrcode_set_size(wifi_qr_code, kWifiQrSize);
         lv_qrcode_set_quiet_zone(wifi_qr_code, true);
-        lv_qrcode_set_dark_color(wifi_qr_code, lv_color_black());
-        lv_qrcode_set_light_color(wifi_qr_code, lv_color_white());
         lv_obj_set_clickable(wifi_qr_code, false);
         lv_obj_center(wifi_qr_code);
     }
-    if (lv_qrcode_update(wifi_qr_code, payload, std::strlen(payload)) != LV_RESULT_OK) {
+    if (!render_wifi_qr(payload)) {
         wifi_qr_payload[0] = '\0';
         lv_obj_set_hidden(wifi_qr_card, true);
         return;
@@ -11501,7 +11513,6 @@ void build_wifi_screen() {
     wifi_qr_card = lv_obj_create(g_oled_wifi_qr_overlay);
     lv_obj_set_size(wifi_qr_card, kWifiQrCardSize, kWifiQrCardSize);
     lv_obj_align(wifi_qr_card, LV_ALIGN_RIGHT_MID, -1, 0);
-    lv_obj_set_style_bg_color(wifi_qr_card, lv_color_white(), 0);
     lv_obj_set_style_bg_opa(wifi_qr_card, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(wifi_qr_card, 0, 0);
     lv_obj_set_style_radius(wifi_qr_card, 2, 0);
@@ -11691,7 +11702,6 @@ lv_obj_set_size(wifi_overlay, board::kWidth, board::kHeight);
     lv_obj_set_size(wifi_qr_card, kWifiQrCardSize, kWifiQrCardSize);
     lv_obj_align(wifi_qr_card, LV_ALIGN_TOP_RIGHT, -kWifiListPad,
                  kWifiListY + (kWifiListHeight - kWifiQrCardSize) / 2);
-    lv_obj_set_style_bg_color(wifi_qr_card, lv_color_white(), 0);
     lv_obj_set_style_bg_opa(wifi_qr_card, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(wifi_qr_card, 0, 0);
     lv_obj_set_style_shadow_width(wifi_qr_card, 0, 0);
@@ -13102,6 +13112,13 @@ void apply_event(const app::UiEvent& event) {
         const esp_err_t inversion_result = panel.setInverted(display_inverted);
         bool images_ready = true;
         if (inversion_result == ESP_OK) {
+#if LV_USE_QRCODE
+            // A cached QR bitmap also needs the new palette on the next AP visit.
+            if (wifi_qr_code && wifi_qr_payload[0] && !render_wifi_qr(wifi_qr_payload)) {
+                wifi_qr_payload[0] = 0;
+                lv_obj_set_hidden(wifi_qr_card, true);
+            }
+#endif
             images_ready = update_boot_logo_profile();
             images_ready = ui::setWeatherIconsInverted(display_inverted) &&
                            images_ready;
