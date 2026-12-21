@@ -163,11 +163,6 @@ esp_err_t BluetoothPlayer::begin() {
     }
     uart_flush_input(port);
 
-    if (!initI2sRx()) {
-        uart_driver_delete(port);
-        return ESP_FAIL;
-    }
-
     snapshot_.available = true;
     snapshot_.state = BluetoothPlaybackState::Disconnected;
 #if FUSIONBEAT_HAS_BLUETOOTH
@@ -182,20 +177,15 @@ esp_err_t BluetoothPlayer::begin() {
     if (xTaskCreatePinnedToCore(taskEntry, "bt1058", 8192, this, 4,
                                 &task_, 1) != pdPASS) {
         ready_.store(false, std::memory_order_release);
-        i2s_del_channel(rx_);
-        rx_ = nullptr;
         uart_driver_delete(port);
         return ESP_ERR_NO_MEM;
     }
 
     requestStatus();
     ESP_LOGI(kTag,
-             "FSC-BT1058 (QCC5181) ready: UART%d TX=%d RX=%d baud=%d; I2S%d slave RX DATA=%d BCLK=%d LRCK=%d %lu Hz/%d-bit shift=%d",
+             "FSC-BT1058 (QCC5181) ready: UART%d TX=%d RX=%d baud=%d; I2S%d RX deferred",
              board::kBtUartPort, board::kBtUartTx, board::kBtUartRx,
-             board::kBtUartBaud, board::kBtI2sPort, board::kBtI2sRxData,
-             board::kBtI2sBclk, board::kBtI2sLrck,
-             static_cast<unsigned long>(board::kBtI2sSampleRate),
-             board::kBtI2sBits, board::kBtI2sSampleShift);
+             board::kBtUartBaud, board::kBtI2sPort);
     return ESP_OK;
 #endif
 }
@@ -349,12 +339,18 @@ bool BluetoothPlayer::enableBridge() {
 #else
     if (!ready() ||
         !bridge_start_pending_.load(std::memory_order_acquire)) return false;
-    if (!rx_ && !initI2sRx()) return false;
     if (xSemaphoreTake(bridge_gate_, pdMS_TO_TICKS(250)) != pdTRUE) return false;
+    // Both the player and role reconciliation can request the RX bridge.
+    // Allocate its DMA buffers only while Bluetooth is the selected input.
+    if (!bridge_start_pending_.load(std::memory_order_acquire) || !initI2sRx()) {
+        xSemaphoreGive(bridge_gate_);
+        return false;
+    }
     if (!bridge_active_.load(std::memory_order_relaxed)) {
         const esp_err_t result = i2s_channel_enable(rx_);
         if (result != ESP_OK) {
             ESP_LOGE(kTag, "I2S RX enable failed: %s", esp_err_to_name(result));
+            deinitI2sRx();
             xSemaphoreGive(bridge_gate_);
             return false;
         }
@@ -377,7 +373,7 @@ void BluetoothPlayer::stop() {
 #if FUSIONBEAT_HAS_BLUETOOTH
     sink_requested_.store(false, std::memory_order_release);
     bridge_start_pending_.store(false, std::memory_order_release);
-    if (!bridge_gate_ || !bridge_active_.load(std::memory_order_acquire)) return;
+    if (!bridge_gate_) return;
     if (xSemaphoreTake(bridge_gate_, pdMS_TO_TICKS(500)) != pdTRUE) {
         ESP_LOGW(kTag, "I2S bridge stop timed out");
         return;
@@ -387,6 +383,7 @@ void BluetoothPlayer::stop() {
         if (result != ESP_OK) {
             ESP_LOGW(kTag, "I2S RX disable failed: %s", esp_err_to_name(result));
         }
+        deinitI2sRx();
         xSemaphoreTake(state_gate_, portMAX_DELAY);
         snapshot_.bridge_active = false;
         ++snapshot_.revision;
