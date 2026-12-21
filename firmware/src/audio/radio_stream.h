@@ -52,6 +52,9 @@ public:
     uint32_t revision() const { return revision_.load(std::memory_order_acquire); }
     bool wifiConnected() const { return wifi_.connected(); }
     bool active() const { return active_.load(std::memory_order_acquire); }
+    uint32_t streamBitrateBps() const {
+        return stream_bitrate_bps_.load(std::memory_order_acquire);
+    }
     uint32_t networkBufferedBytes() const {
         return network_buffered_bytes_.load(std::memory_order_acquire);
     }
@@ -229,6 +232,7 @@ private:
     std::atomic<size_t> selected_{0};
     std::atomic<uint32_t> ui_generation_{1};
     std::atomic<uint32_t> revision_{1};
+    std::atomic<uint32_t> stream_bitrate_bps_{0};
     std::atomic<uint32_t> network_buffered_bytes_{0};
     std::atomic<uint32_t> dlna_position_ms_{0};
     std::atomic<bool> active_{false};

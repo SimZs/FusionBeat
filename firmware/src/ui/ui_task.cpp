@@ -960,6 +960,11 @@ bool allocate_display_buffers(uint8_t*& first, uint8_t*& second,
     // Only the two panel transfer stripes need DMA memory. Keep SRAM for TLS.
     constexpr uint32_t draw_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
     ESP_LOGI(kTag, "AXS LVGL storage: PSRAM");
+#elif defined(FUSIONBEAT_DISPLAY_ILI9488)
+    // The SPI driver converts RGB565 into its own internal RGB666 DMA stripe.
+    // LVGL only needs CPU-accessible storage for the two source buffers.
+    constexpr uint32_t draw_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    ESP_LOGI(kTag, "ILI9488 LVGL storage: PSRAM");
 #else
     constexpr uint32_t draw_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA;
 #endif

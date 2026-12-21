@@ -25,7 +25,17 @@ constexpr size_t kMaximumMp3Bytes = 128 * 1024;
 constexpr size_t kInitialDecodedBytes = 32 * 1024;
 constexpr size_t kMaximumNativePcmBytes = 1536 * 1024;
 constexpr size_t kMaximumDecodedBlockBytes = 256 * 1024;
-constexpr uint32_t kRadioReserveBytes = 96 * 1024;
+// Keep 1.5 seconds of compressed audio, with the old guard for unknown
+// rates and a ceiling so high-rate streams never wait longer than before.
+constexpr uint32_t radioReserveBytes(uint32_t bps) {
+    constexpr uint32_t maximum = 96 * 1024;
+    if (!bps) return maximum;
+    const uint64_t bytes = (static_cast<uint64_t>(bps) * 1500 + 7999) / 8000;
+    return static_cast<uint32_t>(std::clamp<uint64_t>(bytes, 16 * 1024, maximum));
+}
+static_assert(radioReserveBytes(0) == 98304 && radioReserveBytes(64000) == 16384);
+static_assert(radioReserveBytes(128000) == 24000 && radioReserveBytes(320000) == 60000);
+static_assert(radioReserveBytes(2000000) == 98304);
 constexpr int64_t kReserveWaitUs = 15LL * 1000 * 1000;
 constexpr int64_t kHttpDeadlineUs = 12LL * 1000 * 1000;
 
@@ -165,16 +175,21 @@ bool ClockTtsService::waitForNetworkReserve() const {
     if (!wifi_.connected()) return false;
     if (!radio_.active()) return true;
     const int64_t deadline = esp_timer_get_time() + kReserveWaitUs;
-    while (wifi_.connected() && radio_.active() &&
-           radio_.networkBufferedBytes() < kRadioReserveBytes &&
-           esp_timer_get_time() < deadline) {
+    while (wifi_.connected() && radio_.active()) {
+        const uint32_t bps = radio_.streamBitrateBps();
+        const uint32_t required = radioReserveBytes(bps);
+        const uint32_t reserve = radio_.networkBufferedBytes();
+        if (reserve >= required) {
+            ESP_LOGI(kTag, "announcement ready: reserve=%lu/%lu bytes bitrate=%lu bps",
+                     (unsigned long)reserve, (unsigned long)required, (unsigned long)bps);
+            return true;
+        }
+        if (esp_timer_get_time() >= deadline) {
+            ESP_LOGW(kTag, "announcement postponed: radio reserve=%lu/%lu bytes bitrate=%lu bps",
+                     (unsigned long)reserve, (unsigned long)required, (unsigned long)bps);
+            return false;
+        }
         vTaskDelay(pdMS_TO_TICKS(100));
-    }
-    const uint32_t reserve = radio_.networkBufferedBytes();
-    if (radio_.active() && reserve < kRadioReserveBytes) {
-        ESP_LOGW(kTag, "announcement postponed: radio reserve=%lu bytes",
-                 static_cast<unsigned long>(reserve));
-        return false;
     }
     return wifi_.connected();
 }

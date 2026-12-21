@@ -1007,6 +1007,7 @@ bool RadioStream::decodePayload(DownloadContext& context, uint8_t* data, size_t 
         format.generation = context.ui_generation;
         format.sample_rate_hz = rate;
         format.bitrate_bps = bitrate;
+        stream_bitrate_bps_.store(bitrate, std::memory_order_release);
         format.channels = channels;
         format.bits_per_sample = bits;
         std::snprintf(format.text, sizeof(format.text), "%s",
@@ -1446,6 +1447,7 @@ bool RadioStream::playOnce(const net::Station* station,
     context.decoded_capacity = kDecodedBufferBytes;
     context.stereo_capacity = kStereoBufferBytes;
     StaticStreamBuffer_t network_control{};
+    stream_bitrate_bps_.store(0, std::memory_order_release);
     network_buffered_bytes_.store(0, std::memory_order_release);
     StaticSemaphore_t reader_stopped_control{};
     SemaphoreHandle_t reader_stopped = xSemaphoreCreateBinaryStatic(&reader_stopped_control);
@@ -2188,6 +2190,7 @@ bool RadioStream::playOnce(const net::Station* station,
     heap_caps_free(network_storage);
     heap_caps_free(network_read_buffer);
     heap_caps_free(decoder_input);
+    stream_bitrate_bps_.store(0, std::memory_order_release);
     network_buffered_bytes_.store(0, std::memory_order_release);
     return worked;
 }
