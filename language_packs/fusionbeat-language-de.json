@@ -627,6 +627,14 @@
     "wifi.start_reduced_mode": "Im eingeschränkten Modus starten",
     "wifi.reduced_mode": "Eingeschränkter Modus",
     "web.bluetooth.output_trim": "Lautstärkeanpassung für den Bluetooth-Ausgang",
-    "web.bluetooth.gain_warning": "Positive Verstärkung kann zu Verzerrungen führen."
+    "web.bluetooth.gain_warning": "Positive Verstärkung kann zu Verzerrungen führen.",
+    "weather.units": "Einheiten",
+    "weather.metric": "Metrisch",
+    "weather.feels_like_us": "Fühlt sich an wie: %.1f °F",
+    "weather.wind_us": "Wind: %.1f mph",
+    "weather.pressure_us": "Druck: %.2f inHg",
+    "weather.range_us": "%.1f / %.1f °F",
+    "weather.wind_ru": "Wind: %.1f m/s",
+    "weather.pressure_ru": "Druck: %u mmHg"
   }
 }

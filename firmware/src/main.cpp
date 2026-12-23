@@ -2220,6 +2220,7 @@ extern "C" void app_main() {
             command.kind == app::CommandKind::SetLedStripSettings ||
             command.kind == app::CommandKind::SetScreensaverActive ||
             command.kind == app::CommandKind::SetClockSettings ||
+            command.kind == app::CommandKind::SetWeatherUnits ||
             command.kind == app::CommandKind::SetWeatherLocation;
         if (standby_active && !settings_command) {
             ESP_LOGI(kTag, "command %u ignored in soft standby",
@@ -3573,6 +3574,10 @@ extern "C" void app_main() {
         } else if (command.kind == app::CommandKind::DlnaPersistCache) {
             if (!dlna_ready || !dlna.persistCache())
                 ESP_LOGW(kTag, "DLNA server cache could not be persisted");
+        } else if (command.kind == app::CommandKind::SetWeatherUnits) {
+            if (!weather_ready || !weather.requestUnits(command.weather_units)) {
+                postStatus(app::TextId::SettingsSaveFailed, state.generation);
+            }
         } else if (command.kind == app::CommandKind::SetWeatherLocation) {
             if (!weather_ready ||
                 !weather.requestLocation(command.weather_location,

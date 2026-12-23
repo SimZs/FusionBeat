@@ -528,6 +528,8 @@ temperature_sensor_handle_t diagnostics_temperature_sensor = nullptr;
 bool diagnostics_temperature_ready = false;
 int64_t diagnostics_next_refresh_us = 0;
 lv_obj_t* settings_weather_input = nullptr;
+lv_obj_t* settings_weather_units_label = nullptr;
+lv_obj_t* settings_weather_units = nullptr;
 lv_obj_t* settings_weather_country_label = nullptr;
 lv_obj_t* settings_weather_country = nullptr;
 lv_obj_t* settings_weather_clear = nullptr;
@@ -2924,8 +2926,22 @@ app::TextId weather_condition_text(uint16_t code) {
     return app::TextId::WeatherConditionUnknown;
 }
 
+void weather_units_changed_cb(lv_event_t*) {
+    app::Command command{};
+    command.kind = app::CommandKind::SetWeatherUnits;
+    command.weather_units = static_cast<app::ui_contract::WeatherUnits>(
+        lv_dropdown_get_selected(settings_weather_units));
+    if (!app::post_command(command)) {
+        lv_dropdown_set_selected(settings_weather_units, static_cast<uint16_t>(shown_weather.units));
+        set_translated_label(settings_weather_status, app::TextId::SettingsSaveFailed);
+    }
+}
+
 void render_weather_settings() {
     if (!settings_weather_status) return;
+    if (settings_weather_units && !lv_dropdown_is_open(settings_weather_units)) {
+        lv_dropdown_set_selected(settings_weather_units, static_cast<uint16_t>(shown_weather.units));
+    }
     if (shown_weather.settings_busy) {
         set_translated_label(settings_weather_status,
                              app::TextId::WeatherLocationSearching);
@@ -2936,7 +2952,8 @@ void render_weather_settings() {
                       translated(app::TextId::WeatherLocationSaved),
                       shown_weather.location);
         lv_label_set_text(settings_weather_status, saved_status);
-    } else if (shown_weather_status_id == app::TextId::WeatherLocationNotFound) {
+    } else if (shown_weather_status_id == app::TextId::WeatherLocationNotFound ||
+               shown_weather_status_id == app::TextId::SettingsSaveFailed) {
         set_translated_label(settings_weather_status, shown_weather_status_id);
     } else if (shown_weather.configured && shown_weather.location[0]) {
         lv_label_set_text(settings_weather_status, shown_weather.location);
@@ -2972,6 +2989,14 @@ void weather_country_changed_cb(lv_event_t*) {
 }
 
 void update_weather_country_options() {
+    if (settings_weather_units) {
+        char choices[160]{};
+        std::snprintf(choices, sizeof(choices), "%s\n%s\nUS\nRU",
+                      translated(app::TextId::WeatherCountryAutomatic),
+                      translated(app::TextId::WeatherMetric));
+        lv_dropdown_set_options(settings_weather_units, choices);
+        lv_dropdown_set_selected(settings_weather_units, static_cast<uint16_t>(shown_weather.units));
+    }
     if (!settings_weather_country) return;
     char options[1024]{};
     size_t used = static_cast<size_t>(std::snprintf(
@@ -3134,8 +3159,12 @@ void render_weather() {
                              shown_weather.current_condition_code,
                              shown_weather.current_is_day));
         char text[128]{};
-        std::snprintf(text, sizeof(text), "%.1f °C",
-                      static_cast<double>(shown_weather.current_tenths_c) / 10.0);
+        using namespace app::ui_contract;
+        const auto units = effectiveUnits(shown_weather.units, shown_weather.region);
+        const bool us = units == WeatherUnits::US;
+        const bool ru = units == WeatherUnits::RU;
+        std::snprintf(text, sizeof(text), us ? "%.1f °F" : "%.1f °C",
+                      weatherTemperature(shown_weather.current_tenths_c, us));
         lv_label_set_text(weather_current_temperature_label, text);
         set_translated_label(weather_current_condition_label,
                              weather_condition_text(shown_weather.current_condition_code));
@@ -3143,16 +3172,24 @@ void render_weather() {
         char humidity[48]{};
         char wind[48]{};
         char pressure[48]{};
-        std::snprintf(feels, sizeof(feels), translated(app::TextId::WeatherFeelsLikeFormat),
-                      static_cast<double>(shown_weather.apparent_tenths_c) / 10.0);
+        std::snprintf(feels, sizeof(feels), translated(us ? app::TextId::WeatherFeelsLikeUS : app::TextId::WeatherFeelsLikeFormat),
+                      weatherTemperature(shown_weather.apparent_tenths_c, us));
         std::snprintf(humidity, sizeof(humidity),
                       translated(app::TextId::WeatherHumidityFormat),
                       static_cast<unsigned>(shown_weather.current_humidity_percent));
-        std::snprintf(wind, sizeof(wind), translated(app::TextId::WeatherWindFormat),
-                      static_cast<double>(shown_weather.wind_tenths_kmh) / 10.0);
-        std::snprintf(pressure, sizeof(pressure),
-                      translated(app::TextId::WeatherPressureFormat),
-                      static_cast<unsigned>((shown_weather.pressure_tenths_hpa + 5) / 10));
+        std::snprintf(wind, sizeof(wind), translated(us ? app::TextId::WeatherWindUS :
+                      ru ? app::TextId::WeatherWindRU : app::TextId::WeatherWindFormat),
+                      weatherSpeed(shown_weather.wind_tenths_kmh, units));
+        if (us) {
+            std::snprintf(pressure, sizeof(pressure), translated(app::TextId::WeatherPressureUS),
+                          weatherPressureInHg(shown_weather.pressure_tenths_hpa));
+        } else if (ru) {
+            std::snprintf(pressure, sizeof(pressure), translated(app::TextId::WeatherPressureRU),
+                          weatherPressureMmHg(shown_weather.surface_tenths_hpa));
+        } else {
+            std::snprintf(pressure, sizeof(pressure), translated(app::TextId::WeatherPressureFormat),
+                          static_cast<unsigned>((shown_weather.pressure_tenths_hpa + 5) / 10));
+        }
         lv_label_set_text(weather_current_feels_label, feels);
         lv_label_set_text(weather_current_humidity_label, humidity);
         lv_label_set_text(weather_current_wind_label, wind);
@@ -3178,9 +3215,9 @@ void render_weather() {
             lv_image_set_src(weather_forecast_icon_labels[index],
                              ui::weatherIconForCode(day.condition_code, true));
             std::snprintf(text, sizeof(text),
-                          translated(app::TextId::WeatherRangeFormat),
-                          static_cast<double>(day.minimum_tenths_c) / 10.0,
-                          static_cast<double>(day.maximum_tenths_c) / 10.0);
+                          translated(us ? app::TextId::WeatherRangeUS : app::TextId::WeatherRangeFormat),
+                          weatherTemperature(day.minimum_tenths_c, us),
+                          weatherTemperature(day.maximum_tenths_c, us));
             lv_label_set_text(weather_forecast_temperature_labels[index], text);
             std::snprintf(text, sizeof(text), "%u%%",
                           static_cast<unsigned>(day.humidity_percent));
@@ -6128,6 +6165,8 @@ void open_settings_menu(SettingsMenuId menu) {
     lv_obj_set_hidden(settings_dlna_open, true);
     lv_obj_set_hidden(settings_dlna_hint, true);
     lv_obj_set_hidden(settings_weather_country_label, true);
+    lv_obj_set_hidden(settings_weather_units_label, true);
+    lv_obj_set_hidden(settings_weather_units, true);
     lv_obj_set_hidden(settings_weather_country, true);
     lv_obj_set_hidden(settings_weather_input, true);
     lv_obj_set_hidden(settings_weather_clear, true);
@@ -6226,6 +6265,8 @@ void open_settings_menu(SettingsMenuId menu) {
     } else if (menu == SettingsMenuId::Weather) {
         lv_obj_set_hidden(settings_menu_message, true);
         lv_obj_set_hidden(settings_weather_country_label, false);
+        lv_obj_set_hidden(settings_weather_units_label, false);
+        lv_obj_set_hidden(settings_weather_units, false);
         lv_obj_set_hidden(settings_weather_country, false);
         lv_obj_set_hidden(settings_weather_input, false);
         lv_obj_set_hidden(settings_weather_clear, false);
@@ -6238,6 +6279,7 @@ void open_settings_menu(SettingsMenuId menu) {
         lv_group_add_obj(group, settings_weather_input);
         lv_group_add_obj(group, settings_weather_clear);
         lv_group_add_obj(group, settings_weather_save);
+        lv_group_add_obj(group, settings_weather_units);
         lv_group_add_obj(group, settings_weather_keyboard);
     } else if (menu == SettingsMenuId::Diagnostics) {
         lv_obj_set_hidden(settings_menu_message, true);
@@ -6760,7 +6802,7 @@ void build_weather_screen() {
                    weather_current_icon_label);
 
         weather_current_temperature_label = make_label(
-            current, "--.- °C", ColorRole::Text);
+            current, "--.-", ColorRole::Text);
         lv_obj_set_style_text_font(weather_current_temperature_label,
                                    &fusionbeat_font_latin_14, 0);
         lv_obj_set_size(weather_current_temperature_label, 67, 20);
@@ -6804,7 +6846,7 @@ void build_weather_screen() {
                                        &fusionbeat_font_latin_12, 0);
             lv_obj_set_size(detail.object, detail.width, 17);
             lv_obj_set_pos(detail.object, detail.x, detail.y);
-            lv_label_set_long_mode(detail.object, LV_LABEL_LONG_DOT);
+            lv_label_set_long_mode(detail.object, LV_LABEL_LONG_SCROLL_CIRCULAR);
             bind_value(detail.value, detail.object);
         }
 
@@ -6879,7 +6921,7 @@ void build_weather_screen() {
                        weather_forecast_icon_labels[index]);
 
             weather_forecast_temperature_labels[index] = make_label(
-                day, "-- / -- °C", ColorRole::Text);
+                day, "-- / --", ColorRole::Text);
             lv_obj_set_style_text_font(
                 weather_forecast_temperature_labels[index],
                 &fusionbeat_font_latin_12, 0);
@@ -6977,7 +7019,7 @@ void build_weather_screen() {
                weather_current_icon_label);
 
     weather_current_temperature_label = make_label(
-        current, "--.- °C", ColorRole::Text);
+        current, "--.-", ColorRole::Text);
     lv_obj_set_style_text_font(weather_current_temperature_label,
                                &fusionbeat_font_latin_14, 0);
     lv_obj_set_size(weather_current_temperature_label, 78, 23);
@@ -7026,6 +7068,7 @@ void build_weather_screen() {
     lv_obj_set_style_text_font(weather_current_pressure_label,
                                &fusionbeat_font_latin_12, 0);
     lv_obj_set_size(weather_current_pressure_label, 154, 18);
+    lv_label_set_long_mode(weather_current_pressure_label, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_pos(weather_current_pressure_label, 226,
                    kCompactLandscape ? 62 : 73);
     bind_value(app::ui_contract::ValueId::WeatherCurrentPressure,
@@ -7111,7 +7154,7 @@ void build_weather_screen() {
         bind_value(app::ui_contract::ValueId::WeatherForecastIcon,
                    weather_forecast_icon_labels[index]);
         weather_forecast_temperature_labels[index] = make_label(
-            day, "-- / -- °C", ColorRole::Text);
+            day, "-- / --", ColorRole::Text);
         lv_obj_set_size(weather_forecast_temperature_labels[index], 94, 20);
         lv_obj_set_pos(weather_forecast_temperature_labels[index], 0,
                        kCompactLandscape ? 53 : 62);
@@ -9649,6 +9692,24 @@ void build_settings_menu_overlay() {
     lv_label_set_long_mode(settings_weather_status, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(settings_weather_status, LV_TEXT_ALIGN_CENTER, 0);
 
+    const int units_y = kSmallLandscape ? 100 : 140;
+    settings_weather_units_label = make_translated_label(
+        card, app::TextId::WeatherUnitsLabel, ColorRole::Text);
+    lv_obj_set_size(settings_weather_units_label, kSmallLandscape ? 144 : 185, 22);
+    lv_obj_set_pos(settings_weather_units_label, kSmallLandscape ? 2 : 6,
+                   units_y + (kSmallLandscape ? 6 : 10));
+    lv_obj_set_style_text_font(settings_weather_units_label, &fusionbeat_font_latin_14, 0);
+    settings_weather_units = lv_dropdown_create(card);
+    lv_obj_set_size(settings_weather_units, kSmallLandscape ? 155 : 180, kSmallLandscape ? 32 : 40);
+    lv_obj_set_pos(settings_weather_units, kSmallLandscape ? 148 : 196, units_y);
+    lv_obj_set_style_text_font(settings_weather_units, &fusionbeat_font_latin_14, LV_PART_MAIN);
+    lv_obj_set_style_text_font(settings_weather_units, &lv_font_montserrat_14, LV_PART_INDICATOR);
+    themed_background(settings_weather_units, ColorRole::Primary);
+    themed_text(settings_weather_units, ColorRole::OnPrimary);
+    lv_dropdown_set_dir(settings_weather_units, LV_DIR_TOP);
+    lv_obj_add_event_cb(settings_weather_units, weather_units_changed_cb, LV_EVENT_VALUE_CHANGED, nullptr);
+    update_weather_country_options();
+
     settings_weather_provider = make_translated_label(
         card, app::TextId::WeatherProviderNote, ColorRole::Muted);
     lv_obj_set_size(settings_weather_provider,
@@ -10114,6 +10175,8 @@ void build_settings_menu_overlay() {
     lv_obj_set_hidden(settings_diagnostics_temperature, true);
     lv_obj_set_hidden(settings_restart, true);
     lv_obj_set_hidden(settings_weather_country_label, true);
+    lv_obj_set_hidden(settings_weather_units_label, true);
+    lv_obj_set_hidden(settings_weather_units, true);
     lv_obj_set_hidden(settings_weather_country, true);
     lv_obj_set_hidden(settings_network_status, true);
     lv_obj_set_hidden(settings_network_list, true);

@@ -1229,6 +1229,13 @@ esp_err_t PlaylistWeb::readSettings(httpd_req_t* request) {
         sendJsonString(request, settings.weather_query) != ESP_OK ||
         httpd_resp_sendstr_chunk(request, ",\"countryCode\":") != ESP_OK ||
         sendJsonString(request, settings.weather_country_code) != ESP_OK ||
+        httpd_resp_sendstr_chunk(request, ",\"units\":") != ESP_OK ||
+        sendJsonString(request, app::ui_contract::weatherUnitsCode(settings.weather_units)) != ESP_OK ||
+        httpd_resp_sendstr_chunk(request, ",\"effectiveUnits\":") != ESP_OK ||
+        sendJsonString(request, app::ui_contract::weatherUnitsCode(app::ui_contract::effectiveUnits(
+            settings.weather_units, settings.weather_country_code[0]
+                ? app::ui_contract::countryUnits(settings.weather_country_code)
+                : settings.weather_region))) != ESP_OK ||
         httpd_resp_sendstr_chunk(request, ",\"location\":") != ESP_OK ||
         sendJsonString(request, settings.weather_location) != ESP_OK) return ESP_FAIL;
     char weather_tail[160];
@@ -1683,6 +1690,16 @@ esp_err_t PlaylistWeb::writeSettings(httpd_req_t* request) {
                                        "Invalid LED setting");
         }
         response = "LED settings queued";
+    } else if (std::strncmp(body, "weather_units=", 14) == 0) {
+        const char* units = body + 14;
+        using app::ui_contract::WeatherUnits;
+        if (std::strcmp(units, "auto") == 0) command.weather_units = WeatherUnits::Automatic;
+        else if (std::strcmp(units, "metric") == 0) command.weather_units = WeatherUnits::Metric;
+        else if (std::strcmp(units, "us") == 0) command.weather_units = WeatherUnits::US;
+        else if (std::strcmp(units, "ru") == 0) command.weather_units = WeatherUnits::RU;
+        else return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid weather units");
+        command.kind = app::CommandKind::SetWeatherUnits;
+        response = "Weather units queued";
     } else if (std::strncmp(body, weather_prefix, sizeof(weather_prefix) - 1) == 0) {
         char* country_code = body + sizeof(weather_prefix) - 1;
         char* location = std::strchr(country_code, '\n');

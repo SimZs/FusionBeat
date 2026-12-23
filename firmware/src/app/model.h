@@ -122,6 +122,7 @@ enum class CommandKind : uint8_t {
     AlarmTimedOut,
     SetClockSettings,
     SetWeatherLocation,
+    SetWeatherUnits,
     RefreshWeather,
     SetAudioOutput,
     BluetoothRefreshSettings,
@@ -174,6 +175,7 @@ struct Command {
     bool enabled = false;
     char ntp_server[64]{};
     char time_zone[32]{};
+    ui_contract::WeatherUnits weather_units = ui_contract::WeatherUnits::Automatic;
     char weather_location[64]{};
     char weather_country_code[3]{};
     char bluetooth_alias[48]{};

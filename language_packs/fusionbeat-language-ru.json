@@ -627,6 +627,14 @@
     "wifi.start_reduced_mode": "Запустить в ограниченном режиме",
     "wifi.reduced_mode": "Ограниченный режим",
     "web.bluetooth.output_trim": "Коррекция громкости выхода Bluetooth",
-    "web.bluetooth.gain_warning": "Положительное усиление может вызвать искажения."
+    "web.bluetooth.gain_warning": "Положительное усиление может вызвать искажения.",
+    "weather.units": "Единицы измерения",
+    "weather.metric": "Метрические",
+    "weather.feels_like_us": "По ощущениям: %.1f °F",
+    "weather.wind_us": "Ветер: %.1f mph",
+    "weather.pressure_us": "Давление: %.2f inHg",
+    "weather.range_us": "%.1f / %.1f °F",
+    "weather.wind_ru": "Ветер: %.1f м/с",
+    "weather.pressure_ru": "Давление: %u мм рт. ст."
   }
 }

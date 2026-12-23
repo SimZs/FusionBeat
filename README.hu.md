@@ -20,7 +20,7 @@ A FusionBeat ESP32-S3-ra épülő, érintőkijelzővel is használható internet
 - Automatikus hangszínszabályozás (Auto EQ). Állomásváltáskor a rádió a lejátszási listában megadott zenei stílushoz tartozó hangszínbeállítást alkalmazza.
 - A pontos idő bemondása beállítható időközönként, automatikus átállás a téli és a nyári időszámítás között.
 - Ébresztőóra négy beállítható időponttal, választható hangforrással és szundifunkcióval. A rádió a beállított ébresztéshez mélyalvásból is felébred.
-- Ötnapos időjárás-előrejelzés API-kulcs nélkül.
+- Ötnapos időjárás-előrejelzés API-kulcs nélkül, [választható mértékegységekkel](#időjárási-mértékegységek).
 - Állomáslogók automatikus megjelenítése. A logókat előzetesen a Station Managerrel töltheted le és küldheted a rádióra.
 - Albumborító keresése és megjelenítése API-kulcs nélkül, az adás metaadataiban szereplő előadó és dalcím alapján.
 - DLNA-szerverek automatikus felderítése és a lejátszás indítása közvetlenül a rádióról.
@@ -79,6 +79,18 @@ Ha az adásból hiányzik a dalcím, vagy mindig ugyanaz a szám látszik, a Web
 | [examples](examples/) | Hardverkonfigurációs minta |
 | [language_packs](language_packs/) és [namedays](namedays/README.hu.md) | Választható nyelvek és névnaptárak |
 | [HA](HA/README.md) | Home Assistant-integráció |
+
+### Időjárási mértékegységek
+
+A rádió kijelzőjén és a WebUI-ban is a **Beállítások → Időjárás → Mértékegységek** menüben választhatsz. Az alapértelmezett **Automatikus** mód a kiválasztott település országa alapján állítja be a mértékegységeket, a felület nyelvétől függetlenül.
+
+| Kézi beállítás | Automatikus módban | Hőmérséklet és hőérzet | Szélsebesség | Légnyomás |
+|---|---|---|---|---|
+| Metrikus | Kanada és minden más ország az USA és Oroszország kivételével | °C | km/h | hPa |
+| US | Egyesült Államok | °F | mph | inHg |
+| RU | Oroszország | °C | m/s | Hgmm |
+
+Bármelyik módot kiválaszthatod kézzel is. A rádió azonnal átváltja a már letöltött előrejelzést, és újraindítás után is megőrzi a választásodat.
 
 ## Köszönetnyilvánítás
 

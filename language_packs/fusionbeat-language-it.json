@@ -627,6 +627,14 @@
     "wifi.start_reduced_mode": "Avvia in modalità ridotta",
     "wifi.reduced_mode": "Modalità ridotta",
     "web.bluetooth.output_trim": "Compensazione del volume in uscita Bluetooth",
-    "web.bluetooth.gain_warning": "Un guadagno positivo può causare distorsione."
+    "web.bluetooth.gain_warning": "Un guadagno positivo può causare distorsione.",
+    "weather.units": "Unità di misura",
+    "weather.metric": "Metriche",
+    "weather.feels_like_us": "Sembra: %.1f °F",
+    "weather.wind_us": "Vento: %.1f mph",
+    "weather.pressure_us": "Pressione: %.2f inHg",
+    "weather.range_us": "%.1f / %.1f °F",
+    "weather.wind_ru": "Vento: %.1f m/s",
+    "weather.pressure_ru": "Pressione: %u mmHg"
   }
 }

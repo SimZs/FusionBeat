@@ -203,6 +203,8 @@ DeviceSettingsSnapshot DeviceSettings::snapshot() const {
     result.volume_percent = volume_percent_.load(std::memory_order_relaxed);
     result.audio_output = audio_output_.load(std::memory_order_relaxed);
     result.clock_format = clock_format_;
+    result.weather_units = weather_units_;
+    result.weather_region = weather_region_;
     result.display_brightness_percent = display_brightness_percent_;
     result.display_dim_percent = display_dim_percent_;
     result.display_dim_timeout_seconds = display_dim_timeout_seconds_;
@@ -243,6 +245,8 @@ void DeviceSettings::publish(const DeviceSettingsSnapshot& settings) {
     volume_percent_.store(settings.volume_percent, std::memory_order_relaxed);
     audio_output_.store(settings.audio_output, std::memory_order_relaxed);
     clock_format_ = settings.clock_format;
+    weather_units_ = settings.weather_units;
+    weather_region_ = settings.weather_region;
     display_brightness_percent_ = settings.display_brightness_percent;
     display_dim_percent_ = settings.display_dim_percent;
     display_dim_timeout_seconds_ = settings.display_dim_timeout_seconds;
@@ -301,7 +305,7 @@ bool DeviceSettings::persist(const DeviceSettingsSnapshot& settings) const {
     const char* language_slot = settings.language_index == app::kEnglishLanguage
         ? "english" : "user";
     bool okay = std::fprintf(file,
-        "language\t%s\ntheme\t%s\ntheme_automatic\t%u\nbrightness_automatic\t%u\nnamedays_enabled\t%u\ntts_enabled\t%u\ntts_interval\t%u\ntts_quiet_enabled\t%u\ntts_quiet_from\t%u\ntts_quiet_to\t%u\nbt_trim_db\t%d\nvolume\t%u\naudio_output\t%s\nntp_server\t%s\ntime_zone\t%s\nclock_format\t%s\ndisplay_brightness\t%u\ndisplay_dim_percent\t%u\ndisplay_dim_timeout\t%u\nscreensaver_timeout\t%u\ndisplay_rotation_180\t%u\ndisplay_driver\t%s\ndisplay_inverted\t%u\npower_button_action\t%s\nequalizer_preset\t%u\nequalizer_bands\t%d,%d,%d,%d,%d\nequalizer_custom_bands\t%d,%d,%d,%d,%d\nled_enabled\t%u\nled_screensaver\t%u\nled_effect\t%u\nled_brightness\t%u\nled_count\t%u\nweather_configured\t%u\nweather_query\t%s\nweather_country\t%s\nweather_location\t%s\nweather_latitude_e6\t%ld\nweather_longitude_e6\t%ld\nweather_time_zone\t%s\n",
+        "language\t%s\ntheme\t%s\ntheme_automatic\t%u\nbrightness_automatic\t%u\nnamedays_enabled\t%u\ntts_enabled\t%u\ntts_interval\t%u\ntts_quiet_enabled\t%u\ntts_quiet_from\t%u\ntts_quiet_to\t%u\nbt_trim_db\t%d\nvolume\t%u\naudio_output\t%s\nntp_server\t%s\ntime_zone\t%s\nclock_format\t%s\ndisplay_brightness\t%u\ndisplay_dim_percent\t%u\ndisplay_dim_timeout\t%u\nscreensaver_timeout\t%u\ndisplay_rotation_180\t%u\ndisplay_driver\t%s\ndisplay_inverted\t%u\npower_button_action\t%s\nequalizer_preset\t%u\nequalizer_bands\t%d,%d,%d,%d,%d\nequalizer_custom_bands\t%d,%d,%d,%d,%d\nled_enabled\t%u\nled_screensaver\t%u\nled_effect\t%u\nled_brightness\t%u\nled_count\t%u\nweather_configured\t%u\nweather_query\t%s\nweather_units\t%s\nweather_region\t%s\nweather_country\t%s\nweather_location\t%s\nweather_latitude_e6\t%ld\nweather_longitude_e6\t%ld\nweather_time_zone\t%s\n",
         language_slot, ::themeCode(settings.theme),
         settings.automatic_theme ? 1U : 0U,
         settings.automatic_brightness ? 1U : 0U,
@@ -337,6 +341,8 @@ bool DeviceSettings::persist(const DeviceSettingsSnapshot& settings) const {
         static_cast<unsigned>(settings.led_strip.brightness_percent),
         static_cast<unsigned>(settings.led_strip.led_count),
         settings.weather_configured ? 1U : 0U, settings.weather_query,
+        app::ui_contract::weatherUnitsCode(settings.weather_units),
+        app::ui_contract::weatherUnitsCode(settings.weather_region),
         settings.weather_country_code,
         settings.weather_location,
         static_cast<long>(settings.weather_latitude_e6),
@@ -590,6 +596,14 @@ esp_err_t DeviceSettings::begin() {
             } else if (std::strcmp(line, "weather_query") == 0) {
                 std::snprintf(loaded.weather_query,
                               sizeof(loaded.weather_query), "%s", value);
+            } else if (std::strcmp(line, "weather_units") == 0) {
+                if (std::strcmp(value, "ru") == 0) loaded.weather_units = app::ui_contract::WeatherUnits::RU;
+                else if (std::strcmp(value, "us") == 0) loaded.weather_units = app::ui_contract::WeatherUnits::US;
+                else if (std::strcmp(value, "metric") == 0) loaded.weather_units = app::ui_contract::WeatherUnits::Metric;
+                else loaded.weather_units = app::ui_contract::WeatherUnits::Automatic;
+            } else if (std::strcmp(line, "weather_region") == 0) {
+                if (std::strcmp(value, "us") == 0) loaded.weather_region = app::ui_contract::WeatherUnits::US;
+                else if (std::strcmp(value, "ru") == 0) loaded.weather_region = app::ui_contract::WeatherUnits::RU;
             } else if (std::strcmp(line, "weather_country") == 0) {
                 std::snprintf(loaded.weather_country_code,
                               sizeof(loaded.weather_country_code), "%s", value);
@@ -961,12 +975,22 @@ bool DeviceSettings::setEqualizerSettings(
     return true;
 }
 
+bool DeviceSettings::setWeatherUnits(app::ui_contract::WeatherUnits units) {
+    if (units > app::ui_contract::WeatherUnits::RU) return false;
+    DeviceSettingsSnapshot next = snapshot();
+    if (next.weather_units == units) return true;
+    next.weather_units = units;
+    if (!persist(next)) return false;
+    publish(next);
+    return true;
+}
+
 bool DeviceSettings::setWeatherLocation(const char* query,
                                         const char* country_code,
                                         const char* location,
                                         int32_t latitude_e6,
                                         int32_t longitude_e6,
-                                        const char* time_zone) {
+                                        const char* time_zone, app::ui_contract::WeatherUnits region) {
     if (!validWeatherQuery(query) ||
         !app::validWeatherCountryCode(country_code) ||
         !validWeatherText(location, 64) ||
@@ -975,6 +999,7 @@ bool DeviceSettings::setWeatherLocation(const char* query,
         longitude_e6 < -180000000 || longitude_e6 > 180000000) return false;
     DeviceSettingsSnapshot next = snapshot();
     next.weather_configured = true;
+    next.weather_region = region;
     next.weather_latitude_e6 = latitude_e6;
     next.weather_longitude_e6 = longitude_e6;
     std::snprintf(next.weather_query, sizeof(next.weather_query), "%s", query);

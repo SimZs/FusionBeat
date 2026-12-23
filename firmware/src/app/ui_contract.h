@@ -238,7 +238,38 @@ struct WeatherDayState {
     uint16_t condition_code = 0; // Provider-neutral code translated by the service.
 };
 
+enum class WeatherUnits : uint8_t { Automatic, Metric, US, RU };
+constexpr const char* weatherUnitsCode(WeatherUnits units) {
+    return units == WeatherUnits::RU ? "ru" : units == WeatherUnits::US ? "us" :
+           units == WeatherUnits::Metric ? "metric" : "auto";
+}
+constexpr WeatherUnits countryUnits(const char* iso) {
+    if (iso && iso[0] == 'U' && iso[1] == 'S') return WeatherUnits::US;
+    if (iso && iso[0] == 'R' && iso[1] == 'U') return WeatherUnits::RU;
+    return WeatherUnits::Metric;
+}
+constexpr WeatherUnits effectiveUnits(WeatherUnits choice, WeatherUnits region) {
+    return choice == WeatherUnits::Automatic ? region : choice;
+}
+constexpr double weatherTemperature(int16_t tenths_c, bool us) {
+    return us ? tenths_c * 0.18 + 32.0 : tenths_c / 10.0;
+}
+constexpr double weatherSpeed(uint16_t tenths_kmh, WeatherUnits units) {
+    return tenths_kmh / (units == WeatherUnits::US ? 16.09344 :
+                         units == WeatherUnits::RU ? 36.0 : 10.0);
+}
+constexpr double weatherPressureInHg(uint16_t tenths_hpa) {
+    return tenths_hpa / 338.63886667;
+}
+
+constexpr unsigned weatherPressureMmHg(uint16_t tenths_hpa) {
+    return static_cast<unsigned>(tenths_hpa / 1.33322387415 / 10.0 + 0.5);
+}
+
 struct WeatherState {
+    WeatherUnits units = WeatherUnits::Automatic;
+    WeatherUnits region = WeatherUnits::Metric;
+    uint16_t surface_tenths_hpa = 0;
     WeatherLoadState load_state = WeatherLoadState::Idle;
     bool configured = false;
     bool settings_busy = false;

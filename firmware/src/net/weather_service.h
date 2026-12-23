@@ -18,13 +18,15 @@ public:
     explicit WeatherService(DeviceSettings& settings) : settings_(settings) {}
 
     bool begin();
+    bool requestUnits(app::ui_contract::WeatherUnits units);
     bool requestRefresh(bool force = false);
     bool requestLocation(const char* query, const char* country_code);
 
 private:
-    enum class RequestKind : uint8_t { Refresh, SetLocation };
+    enum class RequestKind : uint8_t { Refresh, SetLocation, SetUnits };
     struct Request {
         RequestKind kind = RequestKind::Refresh;
+        app::ui_contract::WeatherUnits units = app::ui_contract::WeatherUnits::Automatic;
         bool force = false;
         char query[64]{};
         char country_code[3]{};

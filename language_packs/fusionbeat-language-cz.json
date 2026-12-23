@@ -627,6 +627,14 @@
     "wifi.start_reduced_mode": "Spustit v omezeném režimu",
     "wifi.reduced_mode": "Omezený režim",
     "web.bluetooth.output_trim": "Korekce hlasitosti výstupu Bluetooth",
-    "web.bluetooth.gain_warning": "Kladné zesílení může způsobit zkreslení."
+    "web.bluetooth.gain_warning": "Kladné zesílení může způsobit zkreslení.",
+    "weather.units": "Jednotky",
+    "weather.metric": "Metrické",
+    "weather.feels_like_us": "Pocitové: %.1f °F",
+    "weather.wind_us": "Vítr: %.1f mph",
+    "weather.pressure_us": "Tlak: %.2f inHg",
+    "weather.range_us": "%.1f / %.1f °F",
+    "weather.wind_ru": "Vítr: %.1f m/s",
+    "weather.pressure_ru": "Tlak: %u mmHg"
   }
 }

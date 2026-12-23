@@ -627,6 +627,14 @@
     "wifi.start_reduced_mode": "Pornește în modul redus",
     "wifi.reduced_mode": "Mod redus",
     "web.bluetooth.output_trim": "Compensarea volumului la ieșirea Bluetooth",
-    "web.bluetooth.gain_warning": "Un câștig pozitiv poate provoca distorsiuni."
+    "web.bluetooth.gain_warning": "Un câștig pozitiv poate provoca distorsiuni.",
+    "weather.units": "Unități",
+    "weather.metric": "Metrice",
+    "weather.feels_like_us": "Se simte ca: %.1f °F",
+    "weather.wind_us": "Vânt: %.1f mph",
+    "weather.pressure_us": "Presiune: %.2f inHg",
+    "weather.range_us": "%.1f / %.1f °F",
+    "weather.wind_ru": "Vânt: %.1f m/s",
+    "weather.pressure_ru": "Presiune: %u mmHg"
   }
 }

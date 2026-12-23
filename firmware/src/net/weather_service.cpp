@@ -235,6 +235,9 @@ bool parseForecast(const JsonResponse& response,
         state.current_is_day = is_day >= 0.5;
         state.wind_tenths_kmh = unsignedTenths(wind);
         state.pressure_tenths_hpa = unsignedTenths(pressure);
+        double surface = 0;
+        state.surface_tenths_hpa = numberValue(current, "surface_pressure", surface)
+            ? unsignedTenths(surface) : state.pressure_tenths_hpa;
     }
     for (int index = 0; okay && index < 5; ++index) {
         const char* date = arrayString(daily, "time", index);
@@ -273,6 +276,7 @@ bool parseForecast(const JsonResponse& response,
 }
 
 struct GeocodedLocation {
+    app::ui_contract::WeatherUnits region = app::ui_contract::WeatherUnits::Metric;
     int32_t latitude_e6 = 0;
     int32_t longitude_e6 = 0;
     char label[64]{};
@@ -322,6 +326,8 @@ bool parseLocation(const JsonResponse& response, const char* preferred_timezone,
     }
     const cJSON* name = objectItem(selected, "name");
     const cJSON* admin = objectItem(selected, "admin1");
+    const cJSON* iso = objectItem(selected, "country_code");
+    if (cJSON_IsString(iso)) location.region = app::ui_contract::countryUnits(iso->valuestring);
     const cJSON* country = objectItem(selected, "country");
     const cJSON* timezone = objectItem(selected, "timezone");
     double latitude = 0;
@@ -391,6 +397,14 @@ bool WeatherService::ensureTask() {
     return false;
 }
 
+bool WeatherService::requestUnits(app::ui_contract::WeatherUnits units) {
+    if (!queue_ || !ensureTask()) return false;
+    Request request{};
+    request.kind = RequestKind::SetUnits;
+    request.units = units;
+    return xQueueSend(queue_, &request, 0) == pdTRUE;
+}
+
 bool WeatherService::requestRefresh(bool force) {
     if (!queue_ || !ensureTask()) return false;
     Request request{};
@@ -418,6 +432,10 @@ void WeatherService::taskEntry(void* context) {
 void WeatherService::loadConfiguredLocation() {
     const DeviceSettingsSnapshot settings = settings_.snapshot();
     state_.configured = settings.weather_configured;
+    state_.units = settings.weather_units;
+    state_.region = settings.weather_country_code[0]
+        ? app::ui_contract::countryUnits(settings.weather_country_code)
+        : settings.weather_region;
     std::snprintf(state_.query, sizeof(state_.query), "%s",
                   settings.weather_query);
     std::snprintf(state_.country_code, sizeof(state_.country_code), "%s",
@@ -471,7 +489,7 @@ void WeatherService::handleLocation(const char* query,
     if (okay) {
         okay = settings_.setWeatherLocation(
             query, country_code, location.label, location.latitude_e6,
-            location.longitude_e6, location.timezone);
+            location.longitude_e6, location.timezone, location.region);
     }
     state_.settings_busy = false;
     if (!okay) {
@@ -514,7 +532,7 @@ void WeatherService::handleRefresh(bool force) {
     const DeviceSettingsSnapshot settings = settings_.snapshot();
     char url[640]{};
     std::snprintf(url, sizeof(url),
-        "http://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,pressure_msl&daily=weather_code,temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean,sunrise,sunset&timezone=auto&forecast_days=5",
+        "http://api.open-meteo.com/v1/forecast?latitude=%.6f&longitude=%.6f&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,pressure_msl,surface_pressure&daily=weather_code,temperature_2m_max,temperature_2m_min,relative_humidity_2m_mean,sunrise,sunset&timezone=auto&forecast_days=5",
         static_cast<double>(settings.weather_latitude_e6) / 1000000.0,
         static_cast<double>(settings.weather_longitude_e6) / 1000000.0);
     JsonResponse response{};
@@ -597,7 +615,14 @@ void WeatherService::run() {
             continue;
         }
         initial_automatic_wait = false;
-        if (request.kind == RequestKind::SetLocation) {
+        if (request.kind == RequestKind::SetUnits) {
+            if (settings_.setWeatherUnits(request.units)) {
+                state_.units = request.units;
+                publish();
+            } else {
+                publish(app::TextId::SettingsSaveFailed);
+            }
+        } else if (request.kind == RequestKind::SetLocation) {
             handleLocation(request.query, request.country_code);
         } else {
             handleRefresh(request.force);

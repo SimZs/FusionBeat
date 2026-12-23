@@ -627,6 +627,14 @@
     "wifi.start_reduced_mode": "Indítás csökkentett módban",
     "wifi.reduced_mode": "Csökkentett mód",
     "web.bluetooth.output_trim": "Bluetooth kimeneti hangerőkorrekció",
-    "web.bluetooth.gain_warning": "A pozitív érték torzítást okozhat."
+    "web.bluetooth.gain_warning": "A pozitív érték torzítást okozhat.",
+    "weather.units": "Mértékegységek",
+    "weather.metric": "Metrikus",
+    "weather.feels_like_us": "Hőérzet: %.1f °F",
+    "weather.wind_us": "Szél: %.1f mph",
+    "weather.pressure_us": "Légnyomás: %.2f inHg",
+    "weather.range_us": "%.1f / %.1f °F",
+    "weather.wind_ru": "Szél: %.1f m/s",
+    "weather.pressure_ru": "Légnyomás: %u Hgmm"
   }
 }

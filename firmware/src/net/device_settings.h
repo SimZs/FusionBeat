@@ -44,6 +44,8 @@ struct DeviceSettingsSnapshot {
     int32_t weather_latitude_e6 = 0;
     int32_t weather_longitude_e6 = 0;
     char weather_query[64]{};
+    app::ui_contract::WeatherUnits weather_units = app::ui_contract::WeatherUnits::Automatic;
+    app::ui_contract::WeatherUnits weather_region = app::ui_contract::WeatherUnits::Metric;
     char weather_country_code[3]{};
     char weather_location[64]{};
     char weather_time_zone[40]{};
@@ -92,10 +94,11 @@ public:
     bool setPowerButtonAction(app::PowerButtonAction action);
     bool setLedStripSettings(const app::LedStripSettings& settings);
     bool setEqualizerSettings(const app::EqualizerSettings& settings);
+    bool setWeatherUnits(app::ui_contract::WeatherUnits units);
     bool setWeatherLocation(const char* query, const char* country_code,
                             const char* location,
                             int32_t latitude_e6, int32_t longitude_e6,
-                            const char* time_zone);
+                            const char* time_zone, app::ui_contract::WeatherUnits region);
 
 private:
     bool persist(const DeviceSettingsSnapshot& settings) const;
@@ -130,6 +133,8 @@ private:
     int32_t weather_latitude_e6_ = 0;
     int32_t weather_longitude_e6_ = 0;
     char weather_query_[64]{};
+    app::ui_contract::WeatherUnits weather_units_ = app::ui_contract::WeatherUnits::Automatic;
+    app::ui_contract::WeatherUnits weather_region_ = app::ui_contract::WeatherUnits::Metric;
     char weather_country_code_[3]{};
     char weather_location_[64]{};
     char weather_time_zone_[40]{};

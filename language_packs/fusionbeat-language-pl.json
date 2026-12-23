@@ -627,6 +627,14 @@
     "wifi.start_reduced_mode": "Uruchom w trybie ograniczonym",
     "wifi.reduced_mode": "Tryb ograniczony",
     "web.bluetooth.output_trim": "Korekcja głośności wyjścia Bluetooth",
-    "web.bluetooth.gain_warning": "Dodatnie wzmocnienie może powodować przesterowanie."
+    "web.bluetooth.gain_warning": "Dodatnie wzmocnienie może powodować przesterowanie.",
+    "weather.units": "Jednostki",
+    "weather.metric": "Metryczne",
+    "weather.feels_like_us": "Odczuwalne: %.1f °F",
+    "weather.wind_us": "Wiatr: %.1f mph",
+    "weather.pressure_us": "Ciśnienie: %.2f inHg",
+    "weather.range_us": "%.1f / %.1f °F",
+    "weather.wind_ru": "Wiatr: %.1f m/s",
+    "weather.pressure_ru": "Ciśnienie: %u mmHg"
   }
 }

@@ -20,7 +20,7 @@ FusionBeat is an ESP32-S3 internet radio with optional touchscreen controls. Lis
 - **Auto EQ** applies the equalizer preset for the genre assigned to each station in your playlist.
 - Spoken time announcements at configurable intervals and automatic daylight saving time changes.
 - Four programmable alarms with selectable audio sources and snooze. The radio can wake from deep sleep for a scheduled alarm.
-- Five-day weather forecasts without an API key.
+- Five-day weather forecasts with [selectable units](#weather-units), no API key required.
 - Automatic station logo display. Use Station Manager to download the logos and send them to the radio.
 - Album artwork lookup and display using the artist and track title from the stream metadata, without an API key.
 - Automatic DLNA server discovery and playback directly from the radio.
@@ -79,6 +79,18 @@ If a stream shows no track title or keeps displaying the same song, enter a MyOn
 | [examples](examples/) | Sample hardware configuration |
 | [language_packs](language_packs/) and [namedays](namedays/README.md) | Optional languages and name-day calendars |
 | [HA](HA/README.md) | Home Assistant integration |
+
+### Weather units
+
+Open **Settings → Weather → Units** on the radio or in the WebUI. The default **Automatic** mode uses the country of the selected location, regardless of the interface language.
+
+| Manual setting | Used automatically in | Temperature and feels like | Wind speed | Pressure |
+|---|---|---|---|---|
+| Metric | Canada and all other countries except the US and Russia | °C | km/h | hPa |
+| US | United States | °F | mph | inHg |
+| RU | Russia | °C | m/s | mmHg |
+
+You can also choose any of the three systems manually. The radio immediately converts the current forecast and remembers your choice after a restart.
 
 ## Acknowledgements
 
