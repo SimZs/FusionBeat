@@ -100,13 +100,16 @@
 #define FUSIONBEAT_HAS_IR 0
 #endif
 
-#if defined(FUSIONBEAT_AUDIO_PCM5102A)
+#if defined(FUSIONBEAT_AUDIO_PCM5102A) || defined(FUSIONBEAT_AUDIO_ES8311)
 #define FUSIONBEAT_HAS_AUDIO_OUTPUT 1
 #else
 #define FUSIONBEAT_HAS_AUDIO_OUTPUT 0
 #endif
 
-#if FUSIONBEAT_HAS_I2C_TOUCH || FUSIONBEAT_HAS_RTC || defined(FUSIONBEAT_GPIO_EXPANDER_MCP23017)
+#if FUSIONBEAT_HAS_I2C_TOUCH || FUSIONBEAT_HAS_RTC || \
+    defined(FUSIONBEAT_GPIO_EXPANDER_MCP23017) || \
+    defined(FUSIONBEAT_GPIO_EXPANDER_TCA9554) || \
+    defined(FUSIONBEAT_AUDIO_ES8311)
 #define FUSIONBEAT_HAS_I2C 1
 #else
 #define FUSIONBEAT_HAS_I2C 0
@@ -142,7 +145,8 @@
 #define FUSIONBEAT_HAS_POWER_BUTTON 0
 #endif
 
-#if defined(FUSIONBEAT_AMPLIFIER_POWER_GPIO)
+#if defined(FUSIONBEAT_AMPLIFIER_POWER_GPIO) || \
+    defined(FUSIONBEAT_AMPLIFIER_POWER_EXPANDER_TCA9554)
 #define FUSIONBEAT_HAS_AMPLIFIER_POWER 1
 #else
 #define FUSIONBEAT_HAS_AMPLIFIER_POWER 0
@@ -461,6 +465,21 @@ inline constexpr int kTouchClockHz = FUSIONBEAT_TOUCH_I2C_CLOCK_HZ;
 inline constexpr bool kTouchSwapXy = FUSIONBEAT_TOUCH_SWAP_XY != 0;
 inline constexpr bool kTouchInvertX = FUSIONBEAT_TOUCH_INVERT_X != 0;
 inline constexpr bool kTouchInvertY = FUSIONBEAT_TOUCH_INVERT_Y != 0;
+#if defined(FUSIONBEAT_TOUCH_REPEATED_START)
+inline constexpr bool kTouchRepeatedStart = FUSIONBEAT_TOUCH_REPEATED_START != 0;
+#else
+inline constexpr bool kTouchRepeatedStart = false;
+#endif
+#if defined(FUSIONBEAT_TOUCH_PACKET_SIZE)
+inline constexpr int kTouchPacketSize = FUSIONBEAT_TOUCH_PACKET_SIZE;
+#else
+inline constexpr int kTouchPacketSize = 8;
+#endif
+#if defined(FUSIONBEAT_TOUCH_FILTER_RELEASE_EVENT)
+inline constexpr bool kTouchFilterReleaseEvent = FUSIONBEAT_TOUCH_FILTER_RELEASE_EVENT != 0;
+#else
+inline constexpr bool kTouchFilterReleaseEvent = false;
+#endif
 #elif defined(FUSIONBEAT_TOUCH_XPT2046)
 inline constexpr bool kTouchSharesLcdSpi =
     FUSIONBEAT_TOUCH_SHARE_LCD_SPI != 0;
@@ -531,11 +550,33 @@ static_assert(kIrGpio >= 0);
 static_assert(kIrResolutionHz >= 1000000);
 #endif
 
-#if defined(FUSIONBEAT_AUDIO_PCM5102A)
+#if defined(FUSIONBEAT_GPIO_EXPANDER_TCA9554)
+inline constexpr int kTca9554Address = FUSIONBEAT_TCA9554_I2C_ADDRESS;
+inline constexpr int kTca9554ClockHz = FUSIONBEAT_TCA9554_I2C_CLOCK_HZ;
+#if defined(FUSIONBEAT_LCD_RESET_EXPANDER_PIN)
+inline constexpr int kLcdResetExpanderPin = FUSIONBEAT_LCD_RESET_EXPANDER_PIN;
+#else
+inline constexpr int kLcdResetExpanderPin = -1;
+#endif
+#if defined(FUSIONBEAT_PA_CTRL_EXPANDER_PIN)
+inline constexpr int kPaCtrlExpanderPin = FUSIONBEAT_PA_CTRL_EXPANDER_PIN;
+#else
+inline constexpr int kPaCtrlExpanderPin = -1;
+#endif
+static_assert(kTca9554Address >= 0x20 && kTca9554Address <= 0x27);
+#endif
+
+#if defined(FUSIONBEAT_AUDIO_PCM5102A) || defined(FUSIONBEAT_AUDIO_ES8311)
 inline constexpr int kDacData = FUSIONBEAT_AUDIO_DATA_GPIO;
 inline constexpr int kDacBclk = FUSIONBEAT_AUDIO_BCLK_GPIO;
 inline constexpr int kDacLrck = FUSIONBEAT_AUDIO_LRCK_GPIO;
 static_assert(kDacData >= 0 && kDacBclk >= 0 && kDacLrck >= 0);
+#endif
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+inline constexpr int kEs8311Address = FUSIONBEAT_ES8311_I2C_ADDRESS;
+inline constexpr int kEs8311ClockHz = FUSIONBEAT_ES8311_I2C_CLOCK_HZ;
+inline constexpr uint8_t kEs8311DacVolumeReg = FUSIONBEAT_ES8311_DAC_VOLUME_REG;
+static_assert(kEs8311Address == 0x18 || kEs8311Address == 0x19);
 #endif
 #if FUSIONBEAT_HAS_AUDIO_OUTPUT && defined(FUSIONBEAT_AUDIO_MCLK_GPIO)
 inline constexpr int kDacMclk = FUSIONBEAT_AUDIO_MCLK_GPIO;
@@ -544,14 +585,18 @@ inline constexpr int kDacMclk = -1;
 #endif
 
 #if FUSIONBEAT_HAS_AMPLIFIER_POWER
+#if defined(FUSIONBEAT_AMPLIFIER_POWER_GPIO)
 inline constexpr int kAmplifierPowerGpio = FUSIONBEAT_AMPLIFIER_POWER_GPIO;
+static_assert(kAmplifierPowerGpio >= 0 && kAmplifierPowerGpio < 64);
+#else
+inline constexpr int kAmplifierPowerGpio = -1;
+#endif
 inline constexpr bool kAmplifierPowerActiveHigh =
     FUSIONBEAT_AMPLIFIER_POWER_ACTIVE_HIGH != 0;
 inline constexpr uint32_t kAmplifierPowerStartupMs =
     FUSIONBEAT_AMPLIFIER_POWER_STARTUP_MS;
 inline constexpr uint32_t kAmplifierPowerHoldMs =
     FUSIONBEAT_AMPLIFIER_POWER_HOLD_MS;
-static_assert(kAmplifierPowerGpio >= 0 && kAmplifierPowerGpio < 64);
 static_assert(kAmplifierPowerStartupMs <= 1000);
 static_assert(kAmplifierPowerHoldMs <= 10000);
 #endif

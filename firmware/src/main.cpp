@@ -27,6 +27,7 @@
 #include "hal/hardware_config.h"
 #include "hal/led_strip.h"
 #include "hal/shared_i2c.h"
+#include "hal/tca9554_expander.h"
 #include "input/remote_control.h"
 #include "media/playlist_name_index.h"
 #include "media/favorite_index.h"
@@ -345,6 +346,13 @@ extern "C" void app_main() {
     const esp_err_t i2c_status = hal::beginSharedI2c();
     if (i2c_status != ESP_OK)
         ESP_LOGW(kTag, "shared I2C unavailable: %s", esp_err_to_name(i2c_status));
+#endif
+#if defined(FUSIONBEAT_GPIO_EXPANDER_TCA9554)
+    // Pulse LCD_RST (EXIO1) and keep PA_CTRL (EXIO7) low before display/audio init.
+    const esp_err_t expander_status = hal::beginTca9554();
+    if (expander_status != ESP_OK)
+        ESP_LOGW(kTag, "TCA9554 expander unavailable: %s",
+                 esp_err_to_name(expander_status));
 #endif
     static net::SavedWifi wifi;
     static hal::BatteryMonitor battery;

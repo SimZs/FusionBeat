@@ -61,6 +61,8 @@ idf_component_register(
         "hal/xpt2046_touch.cpp"
         "hal/rotary_encoder.cpp"
         "hal/mcp23017_encoder.cpp"
+        "hal/tca9554_expander.cpp"
+        "hal/es8311_codec.cpp"
         "hal/power_button.cpp"
         "hal/shared_spi_lock.cpp"
         "hal/shared_i2c.cpp"

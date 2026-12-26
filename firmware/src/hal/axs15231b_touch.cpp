@@ -20,11 +20,13 @@ esp_err_t Axs15231bTouch::begin() {
 #if !defined(FUSIONBEAT_TOUCH_AXS15231B)
     return ESP_ERR_NOT_SUPPORTED;
 #else
-    gpio_config_t irq{};
-    irq.pin_bit_mask = 1ULL << board::kTouchInterrupt;
-    irq.mode = GPIO_MODE_INPUT;
-    irq.pull_up_en = GPIO_PULLUP_ENABLE;
-    ESP_RETURN_ON_ERROR(gpio_config(&irq), kTag, "touch interrupt pin");
+    if constexpr (board::kTouchInterrupt >= 0) {
+        gpio_config_t irq{};
+        irq.pin_bit_mask = 1ULL << board::kTouchInterrupt;
+        irq.mode = GPIO_MODE_INPUT;
+        irq.pull_up_en = GPIO_PULLUP_ENABLE;
+        ESP_RETURN_ON_ERROR(gpio_config(&irq), kTag, "touch interrupt pin");
+    }
     i2c_master_bus_handle_t bus = sharedI2c();
     ESP_RETURN_ON_FALSE(bus, ESP_ERR_INVALID_STATE, kTag, "shared I2C unavailable");
     ESP_RETURN_ON_ERROR(i2c_master_probe(bus, board::kTouchAddress, 100),
@@ -36,7 +38,9 @@ esp_err_t Axs15231bTouch::begin() {
     };
     ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(bus, &device_config, &device_),
                         kTag, "AXS15231B device");
-    ESP_LOGI(kTag, "AXS15231B detected on GPIO%d/GPIO%d", board::kI2cSda, board::kI2cScl);
+    ESP_LOGI(kTag, "AXS15231B detected on GPIO%d/GPIO%d (repeated_start=%d pkt=%d)",
+             board::kI2cSda, board::kI2cScl,
+             board::kTouchRepeatedStart ? 1 : 0, board::kTouchPacketSize);
     return ESP_OK;
 #endif
 }
@@ -46,6 +50,19 @@ TouchPoint Axs15231bTouch::poll() {
     return {};
 #else
     if (!device_) return {};
+#if defined(FUSIONBEAT_TOUCH_REPEATED_START) && FUSIONBEAT_TOUCH_REPEATED_START
+    // Waveshare 3.5B requires a repeated-start 14-byte (2-point) read.
+    constexpr uint8_t command[] = {0xb5, 0xab, 0xa5, 0x5a, 0, 0, 0, 0x0e, 0, 0, 0};
+    uint8_t raw[14]{};
+    if (i2c_master_transmit_receive(device_, command, sizeof(command),
+                                    raw, sizeof(raw), 20) != ESP_OK) return {};
+    if (raw[0] == 0xff || raw[1] == 0 || raw[1] > 2) return {};
+    // Event bits live in raw[2][7:6]: 0=down, 1=up/release, 2=contact.
+    if constexpr (board::kTouchFilterReleaseEvent) {
+        const uint8_t event = (raw[2] >> 6) & 0x03;
+        if (event == 1) return {};
+    }
+#else
     constexpr uint8_t command[] = {0xb5, 0xab, 0xa5, 0x5a, 0, 0, 0, 8, 0, 0, 0};
     uint8_t raw[8]{};
     // The tested controller requires a STOP between the command and read.
@@ -53,6 +70,7 @@ TouchPoint Axs15231bTouch::poll() {
         i2c_master_receive(device_, raw, sizeof(raw), 20) != ESP_OK) return {};
     // The eight-byte packet requests one contact; the BSP uses its point count.
     if (raw[1] != 1) return {};
+#endif
     const int native_x = ((raw[2] & 15) << 8) | raw[3];
     const int native_y = ((raw[4] & 15) << 8) | raw[5];
     int x = native_x;
