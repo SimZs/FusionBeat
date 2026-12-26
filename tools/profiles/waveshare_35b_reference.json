@@ -1,0 +1,219 @@
+{
+  "format": "fusionbeat-hardware-profile",
+  "version": 1,
+  "name": "Waveshare ESP32-S3-Touch-LCD-3.5B",
+  "target": {
+    "id": "esp32-s3-devkitc1-n16r8",
+    "flash_mb": 16,
+    "psram_mb": 8,
+    "build_environment": "esp32-s3-waveshare35b"
+  },
+  "capabilities": {
+    "backlight": true,
+    "touch": true,
+    "dedicated_sd_spi": false,
+    "sdmmc_1bit": true,
+    "pmu_axp2101": true,
+    "io_expander_tca9554": true,
+    "min_draw_lines": 10,
+    "allowed_skins": [
+      "builtin",
+      "jani"
+    ]
+  },
+  "display": {
+    "driver": "axs15231b",
+    "width": 480,
+    "height": 320,
+    "spi_host": 1,
+    "sck_gpio": 5,
+    "cs_gpio": 12,
+    "reset_gpio": -1,
+    "reset_expander": "tca9554",
+    "reset_expander_pin": 1,
+    "backlight_gpio": 6,
+    "backlight_active_high": true,
+    "backlight_pwm_hz": 5000,
+    "spi_clock_hz": 40000000,
+    "draw_lines": 12,
+    "invert_colors": false,
+    "madctl": 0,
+    "theme_polarity_inverted": false,
+    "data0_gpio": 1,
+    "data1_gpio": 2,
+    "data2_gpio": 3,
+    "data3_gpio": 4,
+    "default_rotation_180": true,
+    "weather_color_adjust": "Profile default",
+    "boot_logo_color_adjust": "Profile default",
+    "station_logo_color_adjust": "Profile default",
+    "cover_art_color_adjust": "Profile default"
+  },
+  "i2c": {
+    "port": 0,
+    "sda_gpio": 8,
+    "scl_gpio": 7,
+    "internal_pullups": true
+  },
+  "io_expander": {
+    "driver": "tca9554",
+    "i2c_address": 32,
+    "i2c_clock_hz": 400000,
+    "lcd_reset_pin": 1,
+    "power_button_pin": 6,
+    "pa_ctrl_pin": 7
+  },
+  "pmu": {
+    "driver": "axp2101",
+    "i2c_address": 52,
+    "i2c_clock_hz": 400000,
+    "vbus_voltage_limit_mv": 4360,
+    "vbus_current_limit_ma": 1500,
+    "sys_power_down_mv": 2600,
+    "dcdc1_forced_pwm": true,
+    "rails_mv": {
+      "dc1": 3300,
+      "dc2": 1000,
+      "dc3": 3300,
+      "dc4": 1000,
+      "dc5": 3300,
+      "aldo1": 3300,
+      "aldo2": 3300,
+      "aldo3": 3300,
+      "aldo4": 3300,
+      "bldo1": 1500,
+      "bldo2": 2800,
+      "cpusldo": 1000,
+      "dldo1": 3300
+    },
+    "dldo2_policy": "preserve",
+    "charger": {
+      "precharge_ma": 50,
+      "constant_ma": 200,
+      "termination_enabled": true,
+      "termination_ma": 25,
+      "target_mv": 4100,
+      "ts_pin_measure": false,
+      "button_battery_charge_mv": 3300
+    },
+    "pwrkey_timing": {
+      "irq_level_ms": 1000,
+      "off_level_ms": 4000,
+      "on_level_ms": 128
+    }
+  },
+  "touch": {
+    "enabled": true,
+    "driver": "axs15231b",
+    "reset_gpio": -1,
+    "interrupt_gpio": -1,
+    "i2c_address": 59,
+    "i2c_clock_hz": 400000,
+    "repeated_start": true,
+    "packet_size": 14,
+    "filter_release_event": true,
+    "swap_xy": true,
+    "invert_x": true,
+    "invert_y": false
+  },
+  "encoder": {
+    "enabled": false
+  },
+  "power_button": {
+    "enabled": true,
+    "driver": "tca9554",
+    "expander_pin": 6,
+    "active_low": false,
+    "debounce_ms": 35
+  },
+  "wake_button": {
+    "enabled": true,
+    "name": "BOOT",
+    "gpio": 0,
+    "active_low": true
+  },
+  "infrared": {
+    "enabled": false
+  },
+  "rtc": {
+    "enabled": false
+  },
+  "audio": {
+    "enabled": true,
+    "driver": "es8311",
+    "i2c_address": 24,
+    "i2c_clock_hz": 400000,
+    "dac_volume_reg": 191,
+    "mclk_gpio": 44,
+    "bclk_gpio": 13,
+    "lrck_gpio": 15,
+    "data_gpio": 16
+  },
+  "amplifier": {
+    "enabled": true,
+    "driver": "tca9554",
+    "expander_pin": 7,
+    "active_high": true,
+    "startup_ms": 30,
+    "hold_ms": 1000
+  },
+  "sd": {
+    "enabled": true,
+    "driver": "sdmmc_1bit",
+    "clk_gpio": 11,
+    "cmd_gpio": 10,
+    "d0_gpio": 9,
+    "freq_khz": 10000,
+    "scan_max_depth": 8
+  },
+  "bluetooth": {
+    "enabled": false
+  },
+  "led_strip": {
+    "enabled": false
+  },
+  "battery": {
+    "enabled": true,
+    "driver": "axp2101",
+    "charging_status": true,
+    "vbus_status": true
+  },
+  "assets": {
+    "user_language": null,
+    "namedays": null,
+    "skin": "builtin"
+  },
+  "metadata": {
+    "description": "Waveshare ESP32-S3-Touch-LCD-3.5B with AXS15231B QSPI display and repeated-start I2C touch, TCA9554 expander, AXP2101 PMU, ES8311 codec, EXIO6 PWR key, GPIO0 BOOT wake and 1-bit SDMMC.",
+    "menu_label": "Waveshare ESP32-S3-Touch-LCD-3.5B · AXS15231B + AXP2101 + ES8311 · 480×320"
+  },
+  "encoder2": {
+    "enabled": false
+  },
+  "buttons": {
+    "play": {
+      "driver": "off"
+    },
+    "prev": {
+      "driver": "off"
+    },
+    "next": {
+      "driver": "off"
+    },
+    "mode": {
+      "driver": "off"
+    },
+    "rgb": {
+      "driver": "off"
+    },
+    "set": {
+      "driver": "off"
+    },
+    "wthr": {
+      "driver": "off"
+    },
+    "plist": {
+      "driver": "off"
+    }
+  }
+}

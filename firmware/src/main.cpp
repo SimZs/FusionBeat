@@ -28,6 +28,9 @@
 #include "hal/led_strip.h"
 #include "hal/shared_i2c.h"
 #include "hal/tca9554_expander.h"
+#if defined(FUSIONBEAT_PMU_AXP2101)
+#include "hal/axp2101_pmu.h"
+#endif
 #include "input/remote_control.h"
 #include "media/playlist_name_index.h"
 #include "media/favorite_index.h"
@@ -346,6 +349,12 @@ extern "C" void app_main() {
     const esp_err_t i2c_status = hal::beginSharedI2c();
     if (i2c_status != ESP_OK)
         ESP_LOGW(kTag, "shared I2C unavailable: %s", esp_err_to_name(i2c_status));
+#endif
+#if defined(FUSIONBEAT_PMU_AXP2101)
+    // Configure AXP2101 rails and DCDC1 forced PWM before peripherals start.
+    const esp_err_t pmu_status = hal::beginAxp2101();
+    if (pmu_status != ESP_OK)
+        ESP_LOGW(kTag, "AXP2101 PMU unavailable: %s", esp_err_to_name(pmu_status));
 #endif
 #if defined(FUSIONBEAT_GPIO_EXPANDER_TCA9554)
     // Pulse LCD_RST (EXIO1) and keep PA_CTRL (EXIO7) low before display/audio init.
@@ -1496,6 +1505,8 @@ extern "C" void app_main() {
             telemetry.battery_available = battery_reading.available;
             telemetry.battery_percent = battery_reading.percent;
             telemetry.battery_voltage_mv = battery_reading.voltage_mv;
+            telemetry.battery_charging = battery_reading.charging;
+            telemetry.battery_vbus_present = battery_reading.vbus_present;
             wifi_ap_record_t access_point{};
             telemetry.wifi_connected = !reduced_mode && esp_wifi_sta_get_ap_info(&access_point) == ESP_OK;
             if (telemetry.wifi_connected) {

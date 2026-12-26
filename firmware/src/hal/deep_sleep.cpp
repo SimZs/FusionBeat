@@ -7,6 +7,9 @@
 #include "esp_log.h"
 #include "esp_sleep.h"
 #include "hal/hardware_config.h"
+#if defined(FUSIONBEAT_PMU_AXP2101)
+#include "hal/axp2101_pmu.h"
+#endif
 
 namespace {
 constexpr char kTag[] = "fusionbeat_sleep";
@@ -55,12 +58,20 @@ bool enterDeepSleep(std::time_t next_alarm_epoch) {
         }
         mask |= UINT64_C(1) << static_cast<unsigned>(pin);
     };
-	#if FUSIONBEAT_HAS_POWER_BUTTON
+	#if defined(FUSIONBEAT_POWER_BUTTON_GPIO)
 	    if constexpr (board::kPowerButtonActiveLow) {
 	        add_gpio(board::kPowerButtonGpio);
 	    } else {
 	        ESP_LOGE(kTag,
 	                 "active-HIGH power button cannot share the active-LOW wake group");
+	    }
+	#endif
+	#if defined(FUSIONBEAT_WAKE_BUTTON_GPIO)
+	    if constexpr (board::kWakeButtonActiveLow) {
+	        add_gpio(board::kWakeButtonGpio);
+	    } else {
+	        ESP_LOGE(kTag,
+	                 "active-HIGH wake button cannot share the active-LOW wake group");
 	    }
 	#endif
 	#if defined(FUSIONBEAT_ENCODER_EC11)
@@ -118,6 +129,9 @@ bool enterDeepSleep(std::time_t next_alarm_epoch) {
         return false;
     }
 
+#if defined(FUSIONBEAT_PMU_AXP2101)
+    hal::axp2101StopWatchdog();
+#endif
     ESP_LOGI(kTag, "entering deep sleep");
     esp_deep_sleep_start();
 }

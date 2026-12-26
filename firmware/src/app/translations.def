@@ -178,6 +178,8 @@ FUSIONBEAT_TEXT(BatteryDetailsHeader, "overlay.battery", "AKKUMULÁTOR", "BATTER
 FUSIONBEAT_TEXT(BatteryUnavailable, "battery.unavailable", "Ehhez a hardverváltozathoz nincs akkumulátormérés beállítva.", "Battery monitoring is not configured for this hardware variant.")
 FUSIONBEAT_TEXT(BatteryLocalFormat, "battery.local_format", "Eszköz akkumulátora: %s%% · %s V", "Device battery: %s%% · %s V")
 FUSIONBEAT_TEXT(BatteryLocalUnavailable, "battery.local_unavailable", "Eszköz akkumulátora: nincs mérhető adat", "Device battery: no valid reading")
+FUSIONBEAT_TEXT(BatteryCharging, "battery.charging", "töltés alatt", "charging")
+FUSIONBEAT_TEXT(BatteryVbusPresent, "battery.vbus_present", "USB tápellátás csatlakoztatva", "USB power connected")
 FUSIONBEAT_TEXT(BatteryBluetoothFormat, "battery.bluetooth_format", "Bluetooth akkumulátor: %s%%", "Bluetooth battery: %s%%")
 FUSIONBEAT_TEXT(InternetRadioLabel, "source.internet_radio", "NET rádió", "NET radio")
 FUSIONBEAT_TEXT(SdCardLabel, "source.sd_card", "SD-kártya", "SD card")
