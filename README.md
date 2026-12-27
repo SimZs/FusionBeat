@@ -107,7 +107,8 @@ The latest change affects only the Windows installer. You do not need to update 
 
 | Date | Version or source ID | Change |
 |---|---|---|
-| 2026-12-27 | **Installer 0.4.2** | Automatically selects a short workspace if the Windows user path contains spaces. Fixes lock file permission errors for workspaces directly under a drive root. |
+| 2026-12-27 | **Installer 0.4.3** | Fixes PlatformIO linker paths when a workspace name contains `-L` (for example, `C:\FB-Luc`). Backs up the affected file and preserves the earlier manual fix. |
+| 2026-12-27 | Installer 0.4.2 | Automatically selects a short workspace if the Windows user path contains spaces. Fixes lock file permission errors for workspaces directly under a drive root. |
 | 2026-12-27 | [261227-time-zones](https://github.com/SimZs/FusionBeat/commit/cc965f4) | Select a continent and city and see the UTC offset on the display and in the WebUI. All 11 language packs updated. |
 | 2026-12-27 | [261227-led-strip](https://github.com/SimZs/FusionBeat/commit/4088a38) | New Pulse Wave effect, more responsive LED animations and distinct patterns for pause and buffering. |
 | 2026-12-23 | [261222-weather-units](https://github.com/SimZs/FusionBeat/commit/11865a3) | Automatic and manual weather units on the display and in the WebUI. |

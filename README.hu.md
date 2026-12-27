@@ -107,7 +107,8 @@ A legújabb változás csak a Windows-telepítőt érinti. A rádió firmware-é
 
 | Dátum | Verzió vagy forrásazonosító | Változás |
 |---|---|---|
-| 2026-12-27 | **Installer 0.4.2** | Szóközös Windows-felhasználónévnél automatikusan rövid munkamappát választ. Javítottuk a zárolási hibát a közvetlenül a meghajtó gyökerében létrehozott munkamappáknál is. |
+| 2026-12-27 | **Installer 0.4.3** | Javítja a PlatformIO útvonalkezelését, ha a munkamappa neve `-L` karakterpárt tartalmaz (például `C:\FB-Luc`). Az érintett fájlról biztonsági mentést készít. A korábbi kézi javítást megtartja. |
+| 2026-12-27 | Installer 0.4.2 | Szóközös Windows-felhasználónévnél automatikusan rövid munkamappát választ. Javítottuk a zárolási hibát a közvetlenül a meghajtó gyökerében létrehozott munkamappáknál is. |
 | 2026-12-27 | [261227-time-zones](https://github.com/SimZs/FusionBeat/commit/cc965f4) | Kontinens és város szerinti időzóna-választás UTC-eltolással a kijelzőn és a WebUI-ban. Frissült mind a 11 nyelvi csomag. |
 | 2026-12-27 | [261227-led-strip](https://github.com/SimZs/FusionBeat/commit/4088a38) | Új Lüktető hullám effekt, a zenét pontosabban követő LED-szalag és külön fényjelzés szünetben és puffereléskor. |
 | 2026-12-23 | [261222-weather-units](https://github.com/SimZs/FusionBeat/commit/11865a3) | Automatikus és kézi mértékegység-választás az időjáráshoz a kijelzőn és a WebUI-ban. |
