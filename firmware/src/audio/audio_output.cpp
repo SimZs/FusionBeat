@@ -25,6 +25,66 @@ constexpr size_t kMaximumPrefillBytes = 192 * 1024;
 constexpr size_t kBluetoothPrefillBytes = 16 * 1024;
 constexpr uint32_t kTargetPrefillMs = 500;
 constexpr size_t kFramesPerBlock = 256;
+#if FUSIONBEAT_HAS_LED_STRIP
+// Stereo 40–180 Hz bandpass with unity gain at the center. Only the
+// visualization sees this signal. The DAC and BT samples are read-only here.
+struct StripMeter {
+    struct Channel {
+        float low = 0, band = 0, envelope = 0;
+    } channel[2];
+    uint32_t rate = 0;
+    float g = 0, norm = 0, alpha = 0;
+    float fast = 0, slow = 0, valley = 0;
+    uint32_t cooldown = 0;
+    bool beat = false;
+    static constexpr float damping = 140.0f / 84.852814f;
+
+    uint32_t update(const int16_t* pcm, uint32_t hz, uint32_t left, uint32_t right) {
+        beat = false;
+        if (hz == 0) return 0;
+        if (rate != hz) {
+            rate = hz;
+            fast = slow = valley = 0;
+            cooldown = 0;
+            channel[0] = channel[1] = {};
+            g = std::tan(3.14159265f * 84.852814f / hz);
+            norm = 1.0f / (1.0f + g * (g + damping));
+            alpha = 1.0f - std::exp(-float(kFramesPerBlock) / (0.018f * hz));
+        }
+        uint32_t packed = 0;
+        float bass_peak = 0;
+        for (unsigned side = 0; side < 2; ++side) {
+            auto& ch = channel[side];
+            float bass = 0;
+            for (size_t i = side; i < 2 * kFramesPerBlock; i += 2) {
+                const float v = (ch.band + g * (pcm[i] - ch.low)) * norm;
+                ch.band = 2.0f * v - ch.band;
+                ch.low += 2.0f * g * v;
+                bass += std::fabs(v);
+            }
+            const float wide = side == 0 ? left : right;
+            bass_peak = std::max(bass_peak, damping * bass / kFramesPerBlock);
+            const float level = (0.70f * damping * bass + 0.30f * wide) / kFramesPerBlock;
+            // Integrate every PCM block, independent of LED refresh timing.
+            ch.envelope += alpha * (level - ch.envelope);
+            packed |= static_cast<uint32_t>(std::min(65535.0f, ch.envelope + 0.5f)) << (16 * side);
+        }
+        // Detect a fresh bass attack, not a sustained note. Measure time in
+        // PCM frames so that LED refresh jitter cannot lose a short kick.
+        fast += alpha * (bass_peak - fast);
+        slow += (alpha * 0.075f) * (fast - slow);
+        valley = std::min(valley, fast);
+        cooldown = cooldown > kFramesPerBlock ? cooldown - kFramesPerBlock : 0;
+        if (!cooldown && fast > 140.0f && fast > slow * 1.16f &&
+            fast > valley * 1.32f + 50.0f) {
+            beat = true;
+            cooldown = hz * 135U / 1000U;
+        }
+        if (cooldown) valley = fast;
+        return packed;
+    }
+};
+#endif
 constexpr int kTonePeak = 3000; // Roughly -21 dBFS.
 constexpr int kRampStep = 8;
 constexpr uint32_t kRadioFadeInMs = 12;
@@ -440,6 +500,9 @@ void AudioOutput::run() {
     uint64_t level_absolute_sum = 0;
     uint32_t level_sample_count = 0;
     EqualizerProcessor equalizer;
+#if FUSIONBEAT_HAS_LED_STRIP
+    StripMeter strip_meter{};
+#endif
     std::array<int8_t, app::kEqualizerBandCount> equalizer_target{};
     uint32_t equalizer_revision = UINT32_MAX;
     SpeechBuffer* active_speech = nullptr;
@@ -579,6 +642,16 @@ void AudioOutput::run() {
                               std::memory_order_relaxed);
         led_level_right_.store(led_level(right_absolute_sum),
                                std::memory_order_relaxed);
+#if FUSIONBEAT_HAS_LED_STRIP
+        if (strip_meter_enabled_.load(std::memory_order_relaxed)) {
+            strip_levels_.store(strip_meter.update(data, sample_rate, left_absolute_sum,
+                                                    right_absolute_sum), std::memory_order_relaxed);
+            if (strip_meter.beat) strip_beat_.fetch_add(1, std::memory_order_relaxed);
+        } else if (strip_meter.rate) {
+            strip_meter.rate = 0;
+            strip_levels_.store(0, std::memory_order_relaxed);
+        }
+#endif
         level_absolute_sum += block_absolute_sum;
         level_sample_count += pcm.size();
         const int64_t level_now = esp_timer_get_time();
@@ -694,6 +767,10 @@ void AudioOutput::run() {
             radio_zero_preroll = false;
             radio_fade_frame = 0;
             equalizer.reset();
+#if FUSIONBEAT_HAS_LED_STRIP
+            strip_meter.rate = 0;
+            strip_levels_.store(0, std::memory_order_relaxed);
+#endif
             tone_level = 0;
             previous_mode = mode;
             previous_reset_epoch = reset_epoch;

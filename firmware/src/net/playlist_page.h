@@ -95,7 +95,7 @@ th{background:#1b2d45;position:sticky;top:0}td:first-child{color:#9db2cc;width:3
 <div id="led-panel" class="settings led-settings" hidden>
   <label><input id="led-enabled" type="checkbox"> LED világítás</label>
   <label for="led-effect">Fényeffekt:</label>
-  <select id="led-effect"><option value="0">Sztereó fényjáték</option><option value="1">Szivárványfolyam</option><option value="2">Csillámlás</option><option value="3">Fényvonal</option></select>
+  <select id="led-effect"><option value="0">Sztereó fényjáték</option><option value="1">Lüktető hullám</option><option value="2">Csillámlás</option><option value="3">Fényvonal</option></select>
   <label for="led-brightness">Fényerő:</label>
   <input id="led-brightness" type="range" min="0" max="100" value="60"><output id="led-brightness-value">60%</output>
   <label for="led-count">LED-ek száma:</label>

@@ -2686,7 +2686,7 @@ void refresh_led_strip_settings_controls() {
         char options[160]{};
         std::snprintf(options, sizeof(options), "%s\n%s\n%s\n%s",
                       translated(app::TextId::LedEffectStandardStereo),
-                      translated(app::TextId::LedEffectRainbowFlow),
+                      translated(app::TextId::LedEffectPulseWave),
                       translated(app::TextId::LedEffectTwinkle),
                       translated(app::TextId::LedEffectStreamline));
         lv_dropdown_set_options(settings_led_effect_dropdown, options);

@@ -32,7 +32,7 @@ OUTPUT_TO_COMMAND = {
 }
 COMMAND_TO_OUTPUT = {value: key for key, value in OUTPUT_TO_COMMAND.items()}
 OUTPUTS = tuple(OUTPUT_TO_COMMAND)
-LED_EFFECTS = ("Standard Stereo", "Rainbow Flow", "Twinkle", "Streamline")
+LED_EFFECTS = ("Standard Stereo", "Pulse Wave", "Twinkle", "Streamline")
 TTS_INTERVALS = ("15 minutes", "30 minutes", "60 minutes")
 
 

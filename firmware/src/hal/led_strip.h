@@ -76,6 +76,24 @@ private:
     std::atomic<int64_t> volume_until_us_{0};
     uint8_t smooth_left_ = 0;
     uint8_t smooth_right_ = 0;
+    app::LedStripEffect meter_effect_ = app::LedStripEffect::StandardStereo;
+    struct Wave {
+        int64_t start_us = 0;
+        uint8_t hue = 0;
+    };
+    Wave waves_[5]{};
+    uint32_t last_beat_ = 0;
+    uint8_t wave_slot_ = 0;
+    uint8_t wave_hue_ = 0;
+    float stereo_reference_ = 0;
+    uint8_t stereo_left_ = 0;
+    uint8_t stereo_right_ = 0;
+    struct Peak {
+        int64_t next_drop_us = 0;
+        uint16_t position = 0;
+    };
+    Peak left_peak_{}, right_peak_{};
+    uint16_t stereo_count_ = 0;
     uint32_t random_state_ = 0x51A7BEEFu;
 };
 

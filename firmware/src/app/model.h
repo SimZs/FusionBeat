@@ -48,7 +48,7 @@ struct AlarmConfig {
 
 enum class LedStripEffect : uint8_t {
     StandardStereo = 0,
-    RainbowFlow,
+    PulseWave,
     Twinkle,
     Streamline,
     Count,

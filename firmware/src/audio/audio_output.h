@@ -49,6 +49,16 @@ public:
     uint8_t ledLevelRight() const {
         return led_level_right_.load(std::memory_order_relaxed);
     }
+    // The LED task requests analysis only for the multi-pixel stereo effect.
+    void enableStripMeter(bool enabled) const {
+        strip_meter_enabled_.store(enabled, std::memory_order_relaxed);
+    }
+    uint32_t stripLevels() const {
+        return strip_levels_.load(std::memory_order_relaxed);
+    }
+    uint32_t stripBeat() const {
+        return strip_beat_.load(std::memory_order_relaxed);
+    }
     bool audioActive() const {
         return audio_active_.load(std::memory_order_acquire);
     }
@@ -112,6 +122,9 @@ private:
     std::atomic<uint32_t> underrun_count_{0};
     std::atomic<uint8_t> led_level_left_{0};
     std::atomic<uint8_t> led_level_right_{0};
+    mutable std::atomic<bool> strip_meter_enabled_{false};
+    std::atomic<uint32_t> strip_levels_{0};
+    std::atomic<uint32_t> strip_beat_{0};
     std::atomic<bool> audio_active_{false};
     std::atomic<uint32_t> current_sample_rate_{48000};
     std::atomic<SpeechBuffer*> queued_speech_{nullptr};
