@@ -65,7 +65,8 @@ th{background:#1b2d45;position:sticky;top:0}td:first-child{color:#9db2cc;width:3
 <div class="settings clock-settings">
   <label for="ntp-server">NTP időszerver:</label>
   <input id="ntp-server" type="text" maxlength="63" value="pool.ntp.org" spellcheck="false">
-  <label for="time-zone">Időzóna:</label>
+  <label for="clock-region">Kontinens</label><select id="clock-region"></select>
+  <label for="time-zone">Város</label>
   <select id="time-zone"><option>Időzónák betöltése…</option></select>
   <label for="clock-format">Óraformátum:</label>
   <select id="clock-format"><option value="locale">Nyelv szerinti</option><option value="24">24 órás</option><option value="12">12 órás (AM/PM)</option></select>
@@ -163,10 +164,24 @@ function renderLanguages(){
   for(const language of installedLanguages.filter(item=>!item.builtin)){const option=document.createElement('option');option.value=language.code;option.textContent=language.name;remove.append(option);}
   $('language-delete').disabled=true;
 }
-function renderTimeZones(selected){
-  const select=$('time-zone');select.replaceChildren();
-  for(const zone of availableTimeZones){const option=document.createElement('option');option.value=zone.id;option.textContent=zone.name;select.append(option);}
-  select.value=selected;select.disabled=!availableTimeZones.length;
+function renderTimeZones(selected,zones,regions){
+  const area=$('clock-region'),city=$('time-zone');
+  function option(label,value){
+    const o=document.createElement('option');o.textContent=label;o.value=value;return o;
+  }
+  const current=zones.find(z=>z.id===selected)||zones[0];
+  area.replaceChildren();
+  (regions||['UTC']).forEach((name,i)=>area.append(option(name,String(i))));
+  area.value=String(current?.region??0);
+  function cities(){
+    const list=zones.filter(z=>(z.region??0)===Number(area.value));
+    city.replaceChildren();
+    for(const z of list)city.append(option(z.name,z.id));
+    city.value=list.find(z=>z.id===selected)?.id||list[0]?.id||'';
+    city.disabled=!list.length;
+  }
+  area.onchange=cities;
+  cities();
 }
 function minutesToTime(value){const minutes=Math.max(0,Math.min(1439,Number(value)||0));return `${String(Math.floor(minutes/60)).padStart(2,'0')}:${String(minutes%60).padStart(2,'0')}`;}
 function timeToMinutes(value){const match=/^(\d{2}):(\d{2})$/.exec(value||'');if(!match)return NaN;const hour=Number(match[1]),minute=Number(match[2]);return hour<24&&minute<60?hour*60+minute:NaN;}
@@ -182,7 +197,7 @@ async function loadSettings(showError=true){if(settingsRefreshBusy)return;settin
   const response=await fetch('/api/settings',{cache:'no-store'});if(!response.ok)throw Error(`HTTP ${response.status}`);
   const settings=await response.json(),revision=Number(settings.revision)||0;
   currentLanguage=settings.language||'hu';currentTheme=settings.theme==='light'?'light':'dark';
-  if(settingsRevision!==revision){installedLanguages=Array.isArray(settings.languages)?settings.languages:[];availableTimeZones=Array.isArray(settings.timeZones)?settings.timeZones:[];settingsRevision=revision;renderLanguages();renderTimeZones(settings.timeZone||'Europe/Budapest');$('ntp-server').value=settings.ntpServer||'pool.ntp.org';$('clock-format').value=['locale','24','12'].includes(settings.clockFormat)?settings.clockFormat:'locale';}
+  if(settingsRevision!==revision){installedLanguages=Array.isArray(settings.languages)?settings.languages:[];availableTimeZones=Array.isArray(settings.timeZones)?settings.timeZones:[];settingsRevision=revision;renderLanguages();renderTimeZones(settings.timeZone||'Europe/Budapest',availableTimeZones,settings.timeZoneRegions);$('ntp-server').value=settings.ntpServer||'pool.ntp.org';$('clock-format').value=['locale','24','12'].includes(settings.clockFormat)?settings.clockFormat:'locale';}
   else $('display-language').value=currentLanguage;
   const weather=settings.weather||{};renderWeatherCountries(weather.countryCode||'');$('weather-location').value=weather.query||weather.location||'';$('weather-status').textContent=weather.configured?`Open-Meteo · ${weather.location} · ${Number(weather.latitude).toFixed(4)}, ${Number(weather.longitude).toFixed(4)}`:'Open-Meteo · nincs beállított hely, API-kulcs nem szükséges';
   const namedays=settings.namedays||{},namedaysAvailable=Boolean(namedays.available);$('namedays-enabled').checked=namedaysAvailable&&Boolean(namedays.enabled);$('namedays-enabled').disabled=!namedaysAvailable;$('namedays-delete').disabled=!namedaysAvailable;$('namedays-current').textContent=namedaysAvailable?`Aktuális naptár: ${namedays.name||namedays.code}`:'Nincs névnapfájl telepítve';

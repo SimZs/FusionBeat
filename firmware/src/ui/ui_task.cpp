@@ -1,3 +1,4 @@
+#include "app/clock_regions.h"
 #include "ui/skin_meter.h"
 #include "ui/ui_task.h"
 #if __has_include(<skin_export.h>)
@@ -438,7 +439,9 @@ lv_obj_t* settings_display_screensaver_label = nullptr;
 lv_obj_t* settings_display_screensaver_dropdown = nullptr;
 lv_obj_t* settings_clock_ntp_label = nullptr;
 lv_obj_t* settings_clock_ntp_input = nullptr;
+lv_obj_t* settings_clock_region_label = nullptr;
 lv_obj_t* settings_clock_zone_label = nullptr;
+lv_obj_t* settings_clock_region_dropdown = nullptr;
 lv_obj_t* settings_clock_zone_dropdown = nullptr;
 lv_obj_t* settings_clock_format_label = nullptr;
 lv_obj_t* settings_clock_format_dropdown = nullptr;
@@ -2500,24 +2503,48 @@ uint32_t configured_time_zone_index() {
     return 0;
 }
 
+void refresh_clock_cities() {
+    const auto region = lv_dropdown_get_selected(settings_clock_region_dropdown);
+    const auto saved = configured_time_zone_index();
+    const auto now = time(nullptr);
+    tm utc{};
+    gmtime_r(&now, &utc);
+    constexpr size_t capacity = 2048;
+    auto* options = static_cast<char*>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    lv_dropdown_clear_options(settings_clock_zone_dropdown);
+    if (!options) return;
+    size_t used = 0;
+    uint32_t selected = 0, count = 0;
+    for (size_t i = 0; i < app::timeZoneCount(); ++i) {
+        const auto& zone = app::kTimeZones[i];
+        if (zone.region != region) continue;
+        char label[48];
+        app::zoneLabel(label, zone, utc);
+        const int n = std::snprintf(options + used, capacity - used, "%s%s", used ? "\n" : "", label);
+        if (n <= 0 || static_cast<size_t>(n) >= capacity - used) break;
+        used += n;
+        if (i == saved) selected = count;
+        ++count;
+    }
+    if (used) {
+        lv_dropdown_set_options(settings_clock_zone_dropdown, options);
+        lv_dropdown_set_selected(settings_clock_zone_dropdown, selected);
+    }
+    heap_caps_free(options);
+}
+
 void refresh_clock_settings_controls() {
     if (settings_clock_ntp_input) {
         lv_textarea_set_text(settings_clock_ntp_input, configured_ntp_server);
     }
-    if (settings_clock_zone_dropdown) {
-        char options[256]{};
-        size_t used = 0;
-        for (const auto& zone : app::kTimeZones) {
-            const int written = std::snprintf(
-                options + used, sizeof(options) - used, "%s%s",
-                used ? "\n" : "", zone.label);
-            if (written < 0 ||
-                static_cast<size_t>(written) >= sizeof(options) - used) break;
-            used += static_cast<size_t>(written);
-        }
-        lv_dropdown_set_options(settings_clock_zone_dropdown, options);
-        lv_dropdown_set_selected(settings_clock_zone_dropdown,
-                                 configured_time_zone_index());
+    if (settings_clock_zone_dropdown && settings_clock_region_dropdown) {
+        lv_dropdown_clear_options(settings_clock_region_dropdown);
+        for (auto id : app::kClockRegions)
+            lv_dropdown_add_option(settings_clock_region_dropdown, translated(id), LV_DROPDOWN_POS_LAST);
+        lv_dropdown_add_option(settings_clock_region_dropdown, "UTC", LV_DROPDOWN_POS_LAST);
+        lv_dropdown_set_selected(settings_clock_region_dropdown,
+                                 app::kTimeZones[configured_time_zone_index()].region);
+        refresh_clock_cities();
     }
     if (settings_clock_format_dropdown) {
         char options[128]{};
@@ -2560,8 +2587,13 @@ void clock_keyboard_cancel_cb(lv_event_t*) {
 void clock_settings_save() {
     if (!settings_clock_ntp_input || !settings_clock_zone_dropdown ||
         !settings_clock_format_dropdown) return;
-    const uint32_t zone_index = lv_dropdown_get_selected(
-        settings_clock_zone_dropdown);
+    if (!settings_clock_region_dropdown || !lv_dropdown_get_option_count(settings_clock_zone_dropdown)) return;
+    const auto region = lv_dropdown_get_selected(settings_clock_region_dropdown);
+    const auto city = lv_dropdown_get_selected(settings_clock_zone_dropdown);
+    size_t zone_index = 0, local = 0;
+    for (; zone_index < app::timeZoneCount(); ++zone_index) {
+        if (app::kTimeZones[zone_index].region == region && local++ == city) break;
+    }
     const uint32_t format_index = lv_dropdown_get_selected(
         settings_clock_format_dropdown);
     if (zone_index >= app::timeZoneCount() ||
@@ -6117,7 +6149,9 @@ void open_settings_menu(SettingsMenuId menu) {
     lv_obj_set_hidden(settings_display_screensaver_dropdown, true);
     lv_obj_set_hidden(settings_clock_ntp_label, true);
     lv_obj_set_hidden(settings_clock_ntp_input, true);
+    lv_obj_set_hidden(settings_clock_region_label, true);
     lv_obj_set_hidden(settings_clock_zone_label, true);
+    lv_obj_set_hidden(settings_clock_region_dropdown, true);
     lv_obj_set_hidden(settings_clock_zone_dropdown, true);
     lv_obj_set_hidden(settings_clock_format_label, true);
     lv_obj_set_hidden(settings_clock_format_dropdown, true);
@@ -6214,7 +6248,9 @@ void open_settings_menu(SettingsMenuId menu) {
         lv_obj_set_hidden(settings_menu_message, true);
         lv_obj_set_hidden(settings_clock_ntp_label, false);
         lv_obj_set_hidden(settings_clock_ntp_input, false);
+        lv_obj_set_hidden(settings_clock_region_label, false);
         lv_obj_set_hidden(settings_clock_zone_label, false);
+        lv_obj_set_hidden(settings_clock_region_dropdown, false);
         lv_obj_set_hidden(settings_clock_zone_dropdown, false);
         lv_obj_set_hidden(settings_clock_format_label, false);
         lv_obj_set_hidden(settings_clock_format_dropdown, false);
@@ -6222,6 +6258,7 @@ void open_settings_menu(SettingsMenuId menu) {
         refresh_clock_settings_controls();
         lv_group_add_obj(group, settings_clock_ntp_input);
         lv_group_add_obj(group, settings_clock_keyboard);
+        lv_group_add_obj(group, settings_clock_region_dropdown);
         lv_group_add_obj(group, settings_clock_zone_dropdown);
         lv_group_add_obj(group, settings_clock_format_dropdown);
     } else if (menu == SettingsMenuId::Network) {
@@ -9899,14 +9936,14 @@ void build_settings_menu_overlay() {
                     kSmallLandscape ? 72 : 126, 22);
     lv_obj_set_pos(settings_clock_ntp_label,
                    kSmallLandscape ? 2 : 6,
-                   kSmallLandscape ? 8 : 37);
+                   kSmallLandscape ? 8 : 14);
     settings_clock_ntp_input = lv_textarea_create(card);
     lv_obj_set_size(settings_clock_ntp_input,
                     kSmallLandscape ? 220 : 274,
                     kSmallLandscape ? 32 : 36);
     lv_obj_set_pos(settings_clock_ntp_input,
                    kSmallLandscape ? 80 : 140,
-                   kSmallLandscape ? 2 : 29);
+                   kSmallLandscape ? 2 : 6);
     lv_textarea_set_one_line(settings_clock_ntp_input, true);
     lv_textarea_set_max_length(settings_clock_ntp_input, 63);
     lv_obj_set_scroll_on_focus(settings_clock_ntp_input, false);
@@ -9915,23 +9952,47 @@ void build_settings_menu_overlay() {
     lv_obj_add_event_cb(settings_clock_ntp_input, clock_ntp_focus_cb,
                         LV_EVENT_CLICKED, nullptr);
 
-    settings_clock_zone_label = make_translated_label(
-        card, app::TextId::ClockTimeZoneLabel, ColorRole::Muted);
-    lv_obj_set_size(settings_clock_zone_label,
+    settings_clock_region_label = make_translated_label(
+        card, app::TextId::ClockContinent, ColorRole::Muted);
+    lv_obj_set_size(settings_clock_region_label,
                     kSmallLandscape ? 92 : 126, 22);
-    lv_obj_set_pos(settings_clock_zone_label,
+    lv_obj_set_pos(settings_clock_region_label,
                    kSmallLandscape ? 2 : 6,
-                   kSmallLandscape ? 47 : 87);
-    settings_clock_zone_dropdown = make_stable_dropdown(card);
-    lv_obj_set_size(settings_clock_zone_dropdown,
+                   kSmallLandscape ? 45 : 57);
+    settings_clock_region_dropdown = make_stable_dropdown(card);
+    lv_obj_set_size(settings_clock_region_dropdown,
                     kSmallLandscape ? 204 : 274,
                     kSmallLandscape ? 32 : 36);
-    lv_obj_set_pos(settings_clock_zone_dropdown,
+    lv_obj_set_pos(settings_clock_region_dropdown,
                    kSmallLandscape ? 96 : 140,
-                   kSmallLandscape ? 40 : 79);
+                   kSmallLandscape ? 39 : 49);
+    themed_background(settings_clock_region_dropdown, ColorRole::Primary);
+    themed_text(settings_clock_region_dropdown, ColorRole::OnPrimary);
+    lv_obj_set_style_radius(settings_clock_region_dropdown, 6, 0);
+
+    settings_clock_zone_label = make_translated_label(
+        card, app::TextId::ClockCity, ColorRole::Muted);
+    lv_obj_set_size(settings_clock_zone_label,
+                    kSmallLandscape ? 66 : 100, 22);
+    lv_obj_set_pos(settings_clock_zone_label,
+                   kSmallLandscape ? 2 : 6,
+                   kSmallLandscape ? 83 : 100);
+    settings_clock_zone_dropdown = make_stable_dropdown(card);
+    lv_obj_set_size(settings_clock_zone_dropdown,
+                    kSmallLandscape ? 230 : 300,
+                    kSmallLandscape ? 32 : 36);
+    lv_obj_set_pos(settings_clock_zone_dropdown,
+                   kSmallLandscape ? 70 : 114,
+                   kSmallLandscape ? 77 : 92);
     themed_background(settings_clock_zone_dropdown, ColorRole::Primary);
     themed_text(settings_clock_zone_dropdown, ColorRole::OnPrimary);
     lv_obj_set_style_radius(settings_clock_zone_dropdown, 6, 0);
+
+    lv_obj_set_style_text_font(settings_clock_zone_dropdown,
+        kSmallLandscape ? &fusionbeat_font_latin_12 : &fusionbeat_font_latin_14, LV_PART_MAIN);
+    lv_obj_add_event_cb(settings_clock_region_dropdown, [](lv_event_t*) {
+        refresh_clock_cities();
+    }, LV_EVENT_VALUE_CHANGED, nullptr);
 
     settings_clock_format_label = make_translated_label(
         card, app::TextId::ClockFormatLabel, ColorRole::Muted);
@@ -9939,14 +10000,14 @@ void build_settings_menu_overlay() {
                     kSmallLandscape ? 92 : 126, 22);
     lv_obj_set_pos(settings_clock_format_label,
                    kSmallLandscape ? 2 : 6,
-                   kSmallLandscape ? 85 : 137);
+                   kSmallLandscape ? 121 : 143);
     settings_clock_format_dropdown = make_stable_dropdown(card);
     lv_obj_set_size(settings_clock_format_dropdown,
                     kSmallLandscape ? 204 : 274,
                     kSmallLandscape ? 32 : 36);
     lv_obj_set_pos(settings_clock_format_dropdown,
                    kSmallLandscape ? 96 : 140,
-                   kSmallLandscape ? 78 : 129);
+                   kSmallLandscape ? 114 : 135);
     themed_background(settings_clock_format_dropdown, ColorRole::Primary);
     themed_text(settings_clock_format_dropdown, ColorRole::OnPrimary);
     lv_obj_set_style_radius(settings_clock_format_dropdown, 6, 0);
@@ -9958,7 +10019,7 @@ void build_settings_menu_overlay() {
                     kSmallLandscape ? 38 : 48);
     lv_obj_set_pos(settings_clock_dst_label,
                    kSmallLandscape ? 2 : 6,
-                   kSmallLandscape ? 121 : 184);
+                   kSmallLandscape ? 150 : 176);
     lv_label_set_long_mode(settings_clock_dst_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_align(settings_clock_dst_label,
                                 LV_TEXT_ALIGN_CENTER, 0);
@@ -10150,7 +10211,9 @@ void build_settings_menu_overlay() {
     lv_obj_set_hidden(settings_display_screensaver_dropdown, true);
     lv_obj_set_hidden(settings_clock_ntp_label, true);
     lv_obj_set_hidden(settings_clock_ntp_input, true);
+    lv_obj_set_hidden(settings_clock_region_label, true);
     lv_obj_set_hidden(settings_clock_zone_label, true);
+    lv_obj_set_hidden(settings_clock_region_dropdown, true);
     lv_obj_set_hidden(settings_clock_zone_dropdown, true);
     lv_obj_set_hidden(settings_clock_format_label, true);
     lv_obj_set_hidden(settings_clock_format_dropdown, true);

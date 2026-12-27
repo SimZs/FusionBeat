@@ -1,3 +1,4 @@
+#include "app/clock_regions.h"
 #include "net/playlist_web.h"
 #include "media/album_artwork.h"
 
@@ -1271,17 +1272,32 @@ esp_err_t PlaylistWeb::readSettings(httpd_req_t* request) {
     if (tts_json_length <= 0 ||
         static_cast<size_t>(tts_json_length) >= sizeof(tts_json) ||
         httpd_resp_send_chunk(request, tts_json, tts_json_length) != ESP_OK ||
-        httpd_resp_sendstr_chunk(request, ",\"timeZones\":[") != ESP_OK) {
-        return ESP_FAIL;
+        httpd_resp_sendstr_chunk(request, ",\"timeZoneRegions\":[") != ESP_OK) return ESP_FAIL;
+    for (auto id : app::kClockRegions) {
+        if (sendJsonString(request, self->languages_.text(settings.language_index, id)) != ESP_OK ||
+            httpd_resp_sendstr_chunk(request, ",") != ESP_OK) return ESP_FAIL;
     }
+    if (httpd_resp_sendstr_chunk(request, "\"UTC\"],\"timeZones\":[") != ESP_OK) return ESP_FAIL;
+    // Batch the generated ASCII-only city list using the existing response buffer.
+    const auto zone_now = time(nullptr);
+    tm zone_utc{};
+    gmtime_r(&zone_now, &zone_utc);
+    size_t zone_used = 0;
     for (size_t i = 0; i < app::timeZoneCount(); ++i) {
-        if (i && httpd_resp_sendstr_chunk(request, ",") != ESP_OK) return ESP_FAIL;
-        if (httpd_resp_sendstr_chunk(request, "{\"id\":") != ESP_OK ||
-            sendJsonString(request, app::kTimeZones[i].id) != ESP_OK ||
-            httpd_resp_sendstr_chunk(request, ",\"name\":") != ESP_OK ||
-            sendJsonString(request, app::kTimeZones[i].label) != ESP_OK ||
-            httpd_resp_sendstr_chunk(request, "}") != ESP_OK) return ESP_FAIL;
+        const auto& zone = app::kTimeZones[i];
+        if (sizeof(display_json) - zone_used < 128) {
+            if (httpd_resp_send_chunk(request, display_json, zone_used) != ESP_OK) return ESP_FAIL;
+            zone_used = 0;
+        }
+        char label[48];
+        app::zoneLabel(label, zone, zone_utc);
+        const int n = std::snprintf(display_json + zone_used, sizeof(display_json) - zone_used,
+            "%s{\"id\":\"%s\",\"name\":\"%s\",\"region\":%u}", i ? "," : "",
+            zone.id, label, static_cast<unsigned>(zone.region));
+        if (n <= 0 || static_cast<size_t>(n) >= sizeof(display_json) - zone_used) return ESP_FAIL;
+        zone_used += n;
     }
+    if (zone_used && httpd_resp_send_chunk(request, display_json, zone_used) != ESP_OK) return ESP_FAIL;
     if (httpd_resp_sendstr_chunk(request, "],\"about\":{") != ESP_OK)
         return ESP_FAIL;
     const esp_app_desc_t* app_description = esp_app_get_description();

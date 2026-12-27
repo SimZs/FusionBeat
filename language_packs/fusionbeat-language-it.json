@@ -635,6 +635,14 @@
     "weather.pressure_us": "Pressione: %.2f inHg",
     "weather.range_us": "%.1f / %.1f °F",
     "weather.wind_ru": "Vento: %.1f m/s",
-    "weather.pressure_ru": "Pressione: %u mmHg"
+    "weather.pressure_ru": "Pressione: %u mmHg",
+    "clock.continent": "Continente",
+    "clock.city": "Città",
+    "clock.europe": "Europa",
+    "clock.asia": "Asia",
+    "clock.africa": "Africa",
+    "clock.north": "America del Nord",
+    "clock.south": "America del Sud",
+    "clock.oceania": "Oceania"
   }
 }

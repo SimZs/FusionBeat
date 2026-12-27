@@ -18,6 +18,7 @@ A FusionBeat ESP32-S3-ra épülő, érintőkijelzővel is használható internet
 - Világos és sötét téma. Az időjárási hely beállítása után a rádió napszak szerint is válthat közöttük. A képernyő fényereje szintén napszakhoz igazítható.
 - Automatikus hangerő-kiegyenlítés (Auto Gain). A rádió a mért hangosság alapján mérsékli az adók és a zeneszámok közötti hangerőkülönbséget.
 - Automatikus hangszínszabályozás (Auto EQ). Állomásváltáskor a rádió a lejátszási listában megadott zenei stílushoz tartozó hangszínbeállítást alkalmazza.
+- [Időzóna kiválasztása](#időzóna-kiválasztása) kontinens és város szerint, az aktuális UTC-eltolással.
 - A pontos idő bemondása beállítható időközönként, automatikus átállás a téli és a nyári időszámítás között.
 - Ébresztőóra négy beállítható időponttal, választható hangforrással és szundifunkcióval. A rádió a beállított ébresztéshez mélyalvásból is felébred.
 - Ötnapos időjárás-előrejelzés API-kulcs nélkül, [választható mértékegységekkel](#időjárási-mértékegységek).
@@ -79,6 +80,14 @@ Ha az adásból hiányzik a dalcím, vagy mindig ugyanaz a szám látszik, a Web
 | [examples](examples/) | Hardverkonfigurációs minta |
 | [language_packs](language_packs/) és [namedays](namedays/README.hu.md) | Választható nyelvek és névnaptárak |
 | [HA](HA/README.md) | Home Assistant-integráció |
+
+### Időzóna kiválasztása
+
+A rádió kijelzőjén a **Beállítások → Időzóna** menüben, a WebUI-ban a **Beállítások → Óra és időzóna** résznél válassz először kontinenst, majd várost. Ha a településed nincs a listán, válassz olyan várost, ahol az óraátállítás szabályai is megegyeznek a helyiekkel.
+
+A város neve mellett az időszinkronizálás után az aktuális UTC-eltolás látható. Budapestnél ez télen **UTC+01:00**, nyáron **UTC+02:00**. A rádió automatikusan átáll a nyári és a téli időszámítás között.
+
+A kijelzőn a menüből kilépve mentheted a választást. A WebUI-ban kattints az **Alkalmazás** gombra.
 
 ### Időjárási mértékegységek
 

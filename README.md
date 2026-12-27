@@ -18,6 +18,7 @@ FusionBeat is an ESP32-S3 internet radio with optional touchscreen controls. Lis
 - Light and dark themes. Once you set your location for the weather forecast, the radio can switch themes by time of day. You can also set different display brightness levels for day and night.
 - **Auto Gain** measures loudness and reduces volume differences between stations and tracks.
 - **Auto EQ** applies the equalizer preset for the genre assigned to each station in your playlist.
+- [Select a time zone](#selecting-a-time-zone) by continent and city and see the current UTC offset.
 - Spoken time announcements at configurable intervals and automatic daylight saving time changes.
 - Four programmable alarms with selectable audio sources and snooze. The radio can wake from deep sleep for a scheduled alarm.
 - Five-day weather forecasts with [selectable units](#weather-units), no API key required.
@@ -79,6 +80,14 @@ If a stream shows no track title or keeps displaying the same song, enter a MyOn
 | [examples](examples/) | Sample hardware configuration |
 | [language_packs](language_packs/) and [namedays](namedays/README.md) | Optional languages and name-day calendars |
 | [HA](HA/README.md) | Home Assistant integration |
+
+### Selecting a time zone
+
+Open **Settings → Time zone** on the radio or **Settings → Clock and time zone** in the WebUI. Select a continent, then a city. If your town is missing, choose a city that shares your time zone and daylight saving rules.
+
+Once the clock has synchronized, each city shows its current UTC offset. For example, Budapest shows **UTC+01:00** in winter and **UTC+02:00** in summer. The radio handles daylight saving changes automatically.
+
+On the radio, leave the menu to save your selection. In the WebUI, click **Apply**.
 
 ### Weather units
 

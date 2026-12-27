@@ -635,6 +635,14 @@
     "weather.pressure_us": "Тиск: %.2f inHg",
     "weather.range_us": "%.1f / %.1f °F",
     "weather.wind_ru": "Вітер: %.1f м/с",
-    "weather.pressure_ru": "Тиск: %u мм рт. ст."
+    "weather.pressure_ru": "Тиск: %u мм рт. ст.",
+    "clock.continent": "Континент",
+    "clock.city": "Місто",
+    "clock.europe": "Європа",
+    "clock.asia": "Азія",
+    "clock.africa": "Африка",
+    "clock.north": "Північна Америка",
+    "clock.south": "Південна Америка",
+    "clock.oceania": "Океанія"
   }
 }

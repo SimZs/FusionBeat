@@ -635,6 +635,14 @@
     "weather.pressure_us": "Tlak: %.2f inHg",
     "weather.range_us": "%.1f / %.1f °F",
     "weather.wind_ru": "Vietor: %.1f m/s",
-    "weather.pressure_ru": "Tlak: %u mmHg"
+    "weather.pressure_ru": "Tlak: %u mmHg",
+    "clock.continent": "Kontinent",
+    "clock.city": "Mesto",
+    "clock.europe": "Európa",
+    "clock.asia": "Ázia",
+    "clock.africa": "Afrika",
+    "clock.north": "Severná Amerika",
+    "clock.south": "Južná Amerika",
+    "clock.oceania": "Oceánia"
   }
 }

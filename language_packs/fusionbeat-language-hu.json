@@ -635,6 +635,14 @@
     "weather.pressure_us": "Légnyomás: %.2f inHg",
     "weather.range_us": "%.1f / %.1f °F",
     "weather.wind_ru": "Szél: %.1f m/s",
-    "weather.pressure_ru": "Légnyomás: %u Hgmm"
+    "weather.pressure_ru": "Légnyomás: %u Hgmm",
+    "clock.continent": "Kontinens",
+    "clock.city": "Város",
+    "clock.europe": "Európa",
+    "clock.asia": "Ázsia",
+    "clock.africa": "Afrika",
+    "clock.north": "Észak-Amerika",
+    "clock.south": "Dél-Amerika",
+    "clock.oceania": "Óceánia"
   }
 }

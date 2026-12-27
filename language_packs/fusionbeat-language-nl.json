@@ -635,6 +635,14 @@
     "weather.pressure_us": "Druk: %.2f inHg",
     "weather.range_us": "%.1f / %.1f °F",
     "weather.wind_ru": "Wind: %.1f m/s",
-    "weather.pressure_ru": "Druk: %u mmHg"
+    "weather.pressure_ru": "Druk: %u mmHg",
+    "clock.continent": "Continent",
+    "clock.city": "Stad",
+    "clock.europe": "Europa",
+    "clock.asia": "Azië",
+    "clock.africa": "Afrika",
+    "clock.north": "Noord-Amerika",
+    "clock.south": "Zuid-Amerika",
+    "clock.oceania": "Oceanië"
   }
 }

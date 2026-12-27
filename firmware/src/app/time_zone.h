@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
 #include <cstring>
 
 namespace app {
@@ -9,21 +12,52 @@ struct TimeZoneDefinition {
     const char* id;
     const char* label;
     const char* posix;
+    uint8_t region;
+    uint8_t rule;
 };
 
-// ESP-IDF/newlib applies POSIX TZ rules locally without a network-side time-zone
-// database. The stored ID is stable; only this table owns the rule string.
-inline constexpr TimeZoneDefinition kTimeZones[] = {
-    {"UTC", "UTC", "UTC0"},
-    {"Europe/Budapest", "Europe / Budapest", "CET-1CEST,M3.5.0/2,M10.5.0/3"},
-    {"Europe/London", "Europe / London", "GMT0BST,M3.5.0/1,M10.5.0/2"},
-    {"America/New_York", "America / New York", "EST5EDT,M3.2.0/2,M11.1.0/2"},
-    {"America/Chicago", "America / Chicago", "CST6CDT,M3.2.0/2,M11.1.0/2"},
-    {"America/Denver", "America / Denver", "MST7MDT,M3.2.0/2,M11.1.0/2"},
-    {"America/Los_Angeles", "America / Los Angeles", "PST8PDT,M3.2.0/2,M11.1.0/2"},
-    {"Asia/Tokyo", "Asia / Tokyo", "JST-9"},
-    {"Australia/Sydney", "Australia / Sydney", "AEST-10AEDT,M10.1.0/2,M4.1.0/3"},
+struct ZoneTransition {
+    uint8_t month, week, weekday;
+    int16_t minutes;
 };
+struct ZoneRule {
+    int16_t standard, daylight;
+    ZoneTransition start, end;
+};
+
+#include "time_zone_data.inc"
+
+// Convert a POSIX M.m.w.d local transition to UTC minutes since Jan 1.
+// Rendering the list must never change TZ for the clock, alarms or other tasks.
+inline int transitionMinute(const tm& utc, ZoneTransition t, int before) {
+    const int year = utc.tm_year + 1900;
+    const bool leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    constexpr int days[] = {0,31,59,90,120,151,181,212,243,273,304,334,365};
+    const int first = days[t.month - 1] + (leap && t.month > 2);
+    const int next = days[t.month] + (leap && t.month >= 2);
+    const int weekday = (utc.tm_wday + 371 - utc.tm_yday + first) % 7;
+    int day = first + (7 + t.weekday - weekday) % 7 + 7 * (t.week - 1);
+    if (day >= next) day -= 7;
+    return day * 1440 + t.minutes - before;
+}
+
+inline int zoneMinutes(const TimeZoneDefinition& zone, const tm& utc) {
+    const auto& r = kZoneRules[zone.rule];
+    if (!r.start.month || utc.tm_year < 120) return r.standard;
+    const int start = transitionMinute(utc, r.start, r.standard);
+    const int end = transitionMinute(utc, r.end, r.daylight);
+    const int now = utc.tm_yday * 1440 + utc.tm_hour * 60 + utc.tm_min;
+    const bool summer = start < end ? now >= start && now < end
+                                    : now >= start || now < end;
+    return summer ? r.daylight : r.standard;
+}
+
+inline void zoneLabel(char (&out)[48], const TimeZoneDefinition& zone, const tm& utc) {
+    const int offset = zoneMinutes(zone, utc);
+    const int magnitude = offset < 0 ? -offset : offset;
+    std::snprintf(out, sizeof(out), "%s (UTC%c%02d:%02d)", zone.label,
+                  offset < 0 ? '-' : '+', magnitude / 60, magnitude % 60);
+}
 
 inline constexpr const char* kDefaultTimeZone = "Europe/Budapest";
 inline constexpr const char* kDefaultNtpServer = "pool.ntp.org";
