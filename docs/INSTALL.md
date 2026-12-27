@@ -8,9 +8,11 @@
 2. Run `tools/FusionBeatInstaller.exe`. The installer finds the bundled firmware source automatically. If you moved it, use **File → Firmware folder** to select the release’s `firmware` folder.
 3. On the first build, the installer downloads Python, PlatformIO and the ESP32-S3 build tools. Allow time for the downloads and have an internet connection and several GB of free disk space available. To prepare Python and PlatformIO in advance, choose **Build → Prepare build environment**. Subsequent builds reuse the tools stored under your Windows account.
 4. Select your display and touch controller. In **Normal** mode, enter the GPIO numbers for your wiring and disable any peripherals you have not installed. English is built in. You can select a second language and a name-day calendar. Use **Setup WiFi** to enter network credentials in advance. You can add a network or change its password during an update with **Full erase** turned off. Leaving the list empty skips the Wi-Fi settings write. Choose a [**Skin**](../tools/skins/README.md) from the list loaded from `tools/skins` at startup. On TFT displays without touch, a stereo VU meter takes the place of the player buttons at the bottom of the main screen.
-5. To try a build without a radio connected, choose **Build firmware**. The resulting package is saved in `%USERPROFILE%\.fusionbeat\builds`.
+5. To try a build without a radio connected, choose **Build firmware**. The default output folder is `%USERPROFILE%\.fusionbeat\builds`.
 6. For installation, connect the radio with a USB data cable and select its COM port. **Full erase** clears the radio, including its playlist and settings. Use it for a clean first installation. Turn it off when updating to keep your settings.
 7. Choose **Build + upload** to compile and flash the firmware. To install a package already built for the same hardware, choose **Build → Install existing build package…** and select the folder containing `build-manifest.json`. Press **F1** for installer help.
+
+**Spaces in your Windows username.** Installer 0.4.2 automatically selects a short workspace without spaces in this case. Open **Tools → Storage management…** to see its location. Completed packages go into the `builds` folder there. The previous workspace stays in place. The first build may need extra disk space and an internet connection.
 
 ## Storage management
 
@@ -20,7 +22,7 @@ Folders marked **Keep** stay in place. Review the folders marked **Delete**, the
 
 After each successful build, the installer keeps the three most recent firmware packages per profile and the build caches for the current and previously used firmware versions. It removes older packages and caches. If a build fails, the installer removes intermediate files for the affected build environment. Saved profiles, firmware source files, recovery backups and development tools stay in place.
 
-**To keep a package for later installation without rebuilding**, copy the entire package folder, including `build-manifest.json`, to a location outside `%USERPROFILE%\.fusionbeat\builds`.
+**To keep a package for later installation without rebuilding**, copy the entire package folder, including `build-manifest.json`, to a location outside the installer’s `builds` folder.
 
 ## SSD1322 OLED
 

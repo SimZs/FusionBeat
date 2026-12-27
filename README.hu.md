@@ -8,7 +8,7 @@ A FusionBeat ESP32-S3-ra épülő, érintőkijelzővel is használható internet
 
 **Minimális hardverkövetelmény:** ESP32-S3 N16R8, 16 MB flashmemóriával és 8 MB PSRAM-mal.
 
-**[Telepítés Windows alatt](docs/INSTALL.hu.md)** · **[A Station Manager használata](tools/stationmanager_readme.hu.md)**
+**[Telepítés Windows alatt](docs/INSTALL.hu.md)** · **[A Station Manager használata](tools/stationmanager_readme.hu.md)** · **[Változásnapló](#változásnapló)**
 
 ## Funkciók és újdonságok
 
@@ -100,6 +100,23 @@ A rádió kijelzőjén és a WebUI-ban is a **Beállítások → Időjárás →
 | RU | Oroszország | °C | m/s | Hgmm |
 
 Bármelyik módot kiválaszthatod kézzel is. A rádió azonnal átváltja a már letöltött előrejelzést, és újraindítás után is megőrzi a választásodat.
+
+## Változásnapló
+
+A legújabb változás csak a Windows-telepítőt érinti. A rádió firmware-ét emiatt nem kell frissíteni.
+
+| Dátum | Verzió vagy forrásazonosító | Változás |
+|---|---|---|
+| 2026-12-27 | **Installer 0.4.2** | Szóközös Windows-felhasználónévnél automatikusan rövid munkamappát választ. Javítottuk a zárolási hibát a közvetlenül a meghajtó gyökerében létrehozott munkamappáknál is. |
+| 2026-12-27 | [261227-time-zones](https://github.com/SimZs/FusionBeat/commit/cc965f4) | Kontinens és város szerinti időzóna-választás UTC-eltolással a kijelzőn és a WebUI-ban. Frissült mind a 11 nyelvi csomag. |
+| 2026-12-27 | [261227-led-strip](https://github.com/SimZs/FusionBeat/commit/4088a38) | Új Lüktető hullám effekt, a zenét pontosabban követő LED-szalag és külön fényjelzés szünetben és puffereléskor. |
+| 2026-12-23 | [261222-weather-units](https://github.com/SimZs/FusionBeat/commit/11865a3) | Automatikus és kézi mértékegység-választás az időjáráshoz a kijelzőn és a WebUI-ban. |
+| 2026-12-21 | [261221-bt-lazy-i2s-rx](https://github.com/SimZs/FusionBeat/commit/046400d) | A Bluetooth-bemenet csak használat közben foglal I²S-puffereket. |
+| 2026-12-21 | [261221-ili9488-psram-tts](https://github.com/SimZs/FusionBeat/commit/e875ea5) | Több szabad belső memória az ILI9488-on. Az időbemondás pufferigénye a stream bitrátájához igazodik. |
+| 2026-12-21 | [Station Manager 0.7](https://github.com/SimZs/FusionBeat/commit/285f713) | A META Manager ellenőrzi a stream saját metaadatait, és segít másik forrást keresni. |
+| 2026-12-20 | [261220-icecast-meta](https://github.com/SimZs/FusionBeat/commit/c077970) | Icecast META URL támogatás a firmware-ben és a WebUI-ban. A Station Manager 0.6 segít megkeresni a címeket. |
+
+[Teljes változástörténet](https://github.com/SimZs/FusionBeat/commits/main/)
 
 ## Köszönetnyilvánítás
 

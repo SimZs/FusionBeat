@@ -8,9 +8,11 @@
 2. Indítsd el a `tools/FusionBeatInstaller.exe` programot. A telepítő automatikusan megtalálja a mellékelt firmware-forrást. Ha máshová tetted, a **File → Firmware folder** menüben jelölheted ki az adott kiadás `firmware` mappáját.
 3. Az első fordításkor a telepítő automatikusan letölti a Pythont és a PlatformIO-t, majd az ESP32-S3 fordítóeszközeit. Ehhez internetkapcsolat, több GB szabad lemezterület és idő kell. A **Build → Prepare build environment** menüponttal a Python és a PlatformIO letöltését előre is elindíthatod. Később a program a saját Windows-fiókodban tárolt eszközöket használja.
 4. Válaszd ki a rádiód kijelzőjét és érintésvezérlőjét. A **Normal** módban add meg a bekötéshez használt GPIO-k számát, és kapcsold ki azokat a perifériákat, amelyeket nem építettél be. Opcionálisan választhatsz másodlagos nyelvet és névnaptárat. Az angol nyelv be van építve. A **Setup WiFi** gombbal előre megadhatod a hálózatodat. Frissítéskor kikapcsolt **Full erase** mellett is hozzáadhatsz hálózatot vagy módosíthatod a jelszavát. Üres lista esetén a telepítő kihagyja a Wi-Fi-adatok írását. A [**Skin**](../tools/skins/README.hu.md) mezőben választhatsz a rendelkezésre álló megjelenések között. A telepítő induláskor a `tools/skins` mappából olvassa a választékot. Érintésvezérlés nélküli TFT-kijelzőn a főképernyő alsó gombsora helyén sztereó VU-méter jelenik meg.
-5. Ha először csak kipróbálnád a fordítást, válaszd a **Build firmware** gombot. A lefordított csomag a `%USERPROFILE%\.fusionbeat\builds` mappába kerül. Ehhez még nem kell rádió.
+5. Ha először csak kipróbálnád a fordítást, válaszd a **Build firmware** gombot. A lefordított csomag alapértelmezés szerint a `%USERPROFILE%\.fusionbeat\builds` mappába kerül. Ehhez még nem kell rádió.
 6. Telepítéshez csatlakoztasd a rádiót USB-adatkábellel, és válaszd ki a COM-portját. A **Full erase** teljesen törli a rádiót, a lejátszási listával és a beállításokkal együtt. Első, tiszta telepítéshez használd. A beállításaid megtartásához frissítés előtt kapcsold ki!
 7. A **Build + upload** lefordítja és feltölti a firmware-t. Egy korábban elkészült, azonos hardverhez való csomagot a **Build → Install existing build package…** menüponttal telepíthetsz. Itt a `build-manifest.json` fájlt tartalmazó mappát válaszd. A részletes súgót az **F1** nyitja meg.
+
+**Szóköz a Windows-felhasználónévben.** A 0.4.2-es telepítő ilyen esetben automatikusan rövid, szóközmentes munkamappát választ. Az aktuális útvonalat a **Tools → Storage management…** ablakban találod. A kész csomagok ezen belül a `builds` mappába kerülnek. A régi munkamappa megmarad. Az első fordításnál szükség lehet további lemezterületre és internetkapcsolatra.
 
 ## Tárhelykezelés
 
@@ -20,7 +22,7 @@ A **Keep** jelölésű mappák megmaradnak. Nézd át a **Delete** jelölésű m
 
 Minden sikeres fordítás után a telepítő automatikusan megtartja profilonként a három legutóbbi firmware-csomagot, valamint az aktuális és az előzőleg használt firmware-verzió fordítási gyorsítótárát. A régebbi csomagokat és gyorsítótárakat törli. Sikertelen fordításkor eltávolítja az érintett fordítási környezet köztes fájljait. A mentett profilok, a firmware forrásfájljai, a helyreállítási mentések és a fejlesztőeszközök megmaradnak.
 
-**Ha egy csomagot később is szeretnél újrafordítás nélkül telepíteni**, másold át a teljes, `build-manifest.json` fájlt is tartalmazó csomagmappát a `%USERPROFILE%\.fusionbeat\builds` könyvtáron kívülre.
+**Ha egy csomagot később is szeretnél újrafordítás nélkül telepíteni**, másold át a teljes, `build-manifest.json` fájlt is tartalmazó csomagmappát a telepítő által használt `builds` könyvtáron kívülre.
 
 ## SSD1322 OLED
 

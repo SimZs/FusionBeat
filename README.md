@@ -8,7 +8,7 @@ FusionBeat is an ESP32-S3 internet radio with optional touchscreen controls. Lis
 
 **Minimum hardware:** ESP32-S3 N16R8 with 16 MB of flash and 8 MB of PSRAM.
 
-**[Install FusionBeat on Windows](docs/INSTALL.md)** · **[Use Station Manager](tools/stationmanager_readme.md)**
+**[Install FusionBeat on Windows](docs/INSTALL.md)** · **[Use Station Manager](tools/stationmanager_readme.md)** · **[Changelog](#changelog)**
 
 ## Features
 
@@ -100,6 +100,23 @@ Open **Settings → Weather → Units** on the radio or in the WebUI. The defaul
 | RU | Russia | °C | m/s | mmHg |
 
 You can also choose any of the three systems manually. The radio immediately converts the current forecast and remembers your choice after a restart.
+
+## Changelog
+
+The latest change affects only the Windows installer. You do not need to update the radio for this fix.
+
+| Date | Version or source ID | Change |
+|---|---|---|
+| 2026-12-27 | **Installer 0.4.2** | Automatically selects a short workspace if the Windows user path contains spaces. Fixes lock file permission errors for workspaces directly under a drive root. |
+| 2026-12-27 | [261227-time-zones](https://github.com/SimZs/FusionBeat/commit/cc965f4) | Select a continent and city and see the UTC offset on the display and in the WebUI. All 11 language packs updated. |
+| 2026-12-27 | [261227-led-strip](https://github.com/SimZs/FusionBeat/commit/4088a38) | New Pulse Wave effect, more responsive LED animations and distinct patterns for pause and buffering. |
+| 2026-12-23 | [261222-weather-units](https://github.com/SimZs/FusionBeat/commit/11865a3) | Automatic and manual weather units on the display and in the WebUI. |
+| 2026-12-21 | [261221-bt-lazy-i2s-rx](https://github.com/SimZs/FusionBeat/commit/046400d) | Bluetooth input allocates I²S buffers only while in use. |
+| 2026-12-21 | [261221-ili9488-psram-tts](https://github.com/SimZs/FusionBeat/commit/e875ea5) | More free internal memory on ILI9488 displays. Time announcements use a buffer threshold based on the stream bitrate. |
+| 2026-12-21 | [Station Manager 0.7](https://github.com/SimZs/FusionBeat/commit/285f713) | META Manager checks the stream’s own metadata and helps find alternative sources. |
+| 2026-12-20 | [261220-icecast-meta](https://github.com/SimZs/FusionBeat/commit/c077970) | Icecast META URLs supported in the firmware and WebUI. Station Manager 0.6 helps discover them. |
+
+[Full commit history](https://github.com/SimZs/FusionBeat/commits/main/)
 
 ## Acknowledgements
 
