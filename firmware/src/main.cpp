@@ -3749,7 +3749,9 @@ extern "C" void app_main() {
                     command.display_brightness_percent,
                     command.display_dim_percent,
                     command.display_dim_timeout_seconds,
-                    command.screensaver_timeout_seconds)) {
+                    command.screensaver_timeout_seconds,
+                    command.screensaver_idle_only, command.screensaver_move,
+                    command.screensaver_font)) {
                 event.kind = app::UiEventKind::DisplaySettingsChanged;
                 event.display_brightness_percent =
                     command.display_brightness_percent;
@@ -3758,6 +3760,9 @@ extern "C" void app_main() {
                     command.display_dim_timeout_seconds;
                 event.screensaver_timeout_seconds =
                     command.screensaver_timeout_seconds;
+                event.screensaver_idle_only = command.screensaver_idle_only;
+                event.screensaver_move = command.screensaver_move;
+                event.screensaver_font = command.screensaver_font;
             } else {
                 event.kind = app::UiEventKind::StatusChanged;
                 event.text_id = app::TextId::SettingsSaveFailed;

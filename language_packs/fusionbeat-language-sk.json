@@ -643,6 +643,21 @@
     "clock.africa": "Afrika",
     "clock.north": "Severná Amerika",
     "clock.south": "Južná Amerika",
-    "clock.oceania": "Oceánia"
+    "clock.oceania": "Oceánia",
+    "web.wifi.csv_import": "Importovať wifi.csv",
+    "web.wifi.csv_limit": "Môžete uložiť najviac 8 sietí.",
+    "web.wifi.csv_invalid": "Neplatný súbor wifi.csv. Použite UTF-8 a tabulátory.",
+    "web.wifi.csv_failed": "Import zlyhal. Skúste to znova.",
+    "web.wifi.csv_none": "Žiadne nové siete.",
+    "web.wifi.csv_confirm": "Uložiť nové siete? Existujúce zostanú nezmenené.",
+    "web.wifi.csv_http": "Heslá sa odosielajú do rádia cez HTTP. Pokračujte iba v dôveryhodnej sieti.",
+    "web.wifi.csv_added": "Počet nových sietí",
+    "display.idle_suffix": "v pokoji",
+    "web.display.idle_only": "Len pri zastavení alebo pozastavení prehrávania",
+    "web.display.move_clock": "Pohyb hodín",
+    "web.display.clock_style": "Štýl hodín šetriča obrazovky",
+    "web.display.classic": "Klasické",
+    "web.display.digital": "Sedemsegmentové",
+    "web.display.flip": "Preklápacie"
   }
 }

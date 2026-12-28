@@ -643,6 +643,21 @@
     "clock.africa": "Африка",
     "clock.north": "Північна Америка",
     "clock.south": "Південна Америка",
-    "clock.oceania": "Океанія"
+    "clock.oceania": "Океанія",
+    "web.wifi.csv_import": "Імпорт wifi.csv",
+    "web.wifi.csv_limit": "Можна зберегти до 8 мереж.",
+    "web.wifi.csv_invalid": "Неправильний файл wifi.csv. Використовуйте UTF-8 і табуляцію.",
+    "web.wifi.csv_failed": "Помилка імпорту. Спробуйте ще раз.",
+    "web.wifi.csv_none": "Нових мереж немає.",
+    "web.wifi.csv_confirm": "Зберегти нові мережі? Наявні залишаться без змін.",
+    "web.wifi.csv_http": "Паролі передаються на радіо через HTTP. Продовжуйте лише в довіреній мережі.",
+    "web.wifi.csv_added": "Додано мереж",
+    "display.idle_suffix": "у паузі",
+    "web.display.idle_only": "Лише коли відтворення зупинено або призупинено",
+    "web.display.move_clock": "Рух годинника",
+    "web.display.clock_style": "Стиль годинника заставки",
+    "web.display.classic": "Класичний",
+    "web.display.digital": "Семисегментний",
+    "web.display.flip": "Перекидний"
   }
 }

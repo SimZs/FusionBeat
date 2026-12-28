@@ -643,6 +643,21 @@
     "clock.africa": "Afryka",
     "clock.north": "Ameryka Północna",
     "clock.south": "Ameryka Południowa",
-    "clock.oceania": "Oceania"
+    "clock.oceania": "Oceania",
+    "web.wifi.csv_import": "Importuj wifi.csv",
+    "web.wifi.csv_limit": "Można zapisać maksymalnie 8 sieci.",
+    "web.wifi.csv_invalid": "Nieprawidłowy plik wifi.csv. Użyj UTF-8 i tabulatorów.",
+    "web.wifi.csv_failed": "Import nie powiódł się. Spróbuj ponownie.",
+    "web.wifi.csv_none": "Brak nowych sieci.",
+    "web.wifi.csv_confirm": "Zapisać nowe sieci? Istniejące pozostaną bez zmian.",
+    "web.wifi.csv_http": "Hasła są przesyłane do radia przez HTTP. Kontynuuj tylko w zaufanej sieci.",
+    "web.wifi.csv_added": "Dodane sieci",
+    "display.idle_suffix": "w przerwie",
+    "web.display.idle_only": "Tylko po zatrzymaniu lub wstrzymaniu odtwarzania",
+    "web.display.move_clock": "Ruch zegara",
+    "web.display.clock_style": "Styl zegara wygaszacza",
+    "web.display.classic": "Klasyczny",
+    "web.display.digital": "Siedmiosegmentowy",
+    "web.display.flip": "Klapkowy"
   }
 }

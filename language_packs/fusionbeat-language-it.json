@@ -643,6 +643,21 @@
     "clock.africa": "Africa",
     "clock.north": "America del Nord",
     "clock.south": "America del Sud",
-    "clock.oceania": "Oceania"
+    "clock.oceania": "Oceania",
+    "web.wifi.csv_import": "Importa wifi.csv",
+    "web.wifi.csv_limit": "Puoi salvare fino a 8 reti.",
+    "web.wifi.csv_invalid": "File wifi.csv non valido. Usa UTF-8 e tabulazioni.",
+    "web.wifi.csv_failed": "Importazione non riuscita. Riprova.",
+    "web.wifi.csv_none": "Nessuna nuova rete.",
+    "web.wifi.csv_confirm": "Salvare le nuove reti? Quelle esistenti resteranno invariate.",
+    "web.wifi.csv_http": "Le password vengono inviate alla radio tramite HTTP. Continua solo su una rete affidabile.",
+    "web.wifi.csv_added": "Nuove reti aggiunte",
+    "display.idle_suffix": "in pausa",
+    "web.display.idle_only": "Solo a riproduzione ferma o in pausa",
+    "web.display.move_clock": "Muovi orologio",
+    "web.display.clock_style": "Stile orologio salvaschermo",
+    "web.display.classic": "Classico",
+    "web.display.digital": "A sette segmenti",
+    "web.display.flip": "A palette"
   }
 }

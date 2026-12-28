@@ -20,7 +20,7 @@ label{display:block;margin:12px 0 5px}.network{width:100%;display:flex;justify-c
 <p>Válassz hálózatot, majd a következő oldalon írd be a jelszót. A készülék csak sikeres csatlakozás után menti az új kapcsolatot. Az Edge Wi-Fi fájlt nem módosítja.</p>
 <p id="current" class="muted">Kapcsolat ellenőrzése…</p>
 <p id="playlist-link"><a href="/">← Playlist és lejátszás</a></p>
-<div class="card"><strong>Mentett hálózatok</strong><div id="saved" class="muted">Betöltés…</div>
+<div class="card"><strong>Mentett hálózatok</strong><div id="saved" class="muted">Betöltés…</div><button type="button" id="wifi-import">wifi.csv importálása</button><input id="wifi-file" type="file" accept=".csv,text/csv,text/plain" hidden><div id="wifi-import-status" role="status"></div>
 <p class="muted">Az „Elfelejtés” a FusionBeat beállítását módosítja, az Edge eredeti fájlját nem. A jelenlegi kapcsolat újraindításig megmarad; az utolsó hálózat elfelejtése után indítsd újra a rádiót az AP képernyő teszteléséhez.</p></div>
 <div id="network-page" class="card"><strong>Közeli hálózatok</strong><div id="networks" class="muted">Keresés…</div>
 <button id="refresh" type="button">Hálózatok keresése</button>
@@ -33,7 +33,7 @@ label{display:block;margin:12px 0 5px}.network{width:100%;display:flex;justify-c
 <button id="back" type="button">← Vissza</button>
 <button id="submit" type="submit">Csatlakozás és mentés</button></form>
 <p id="status" role="status">Állapot betöltése…</p>
-<script src="/i18n.js"></script><script>
+<script src="/i18n.js"></script><script defer src="/wifi-import.js"></script><script>
 'use strict';
 const $=id=>document.getElementById(id),tr=text=>window.fbTr?window.fbTr(text):text;let previous='',previousSaved='',busy=false;
 function showForm(ssid){$('ssid').value=ssid;$('password').value='';$('network-page').hidden=true;$('form').hidden=false;
@@ -45,6 +45,7 @@ async function forget(ssid,current){
     if(!response.ok)throw Error(await response.text());previousSaved='';await refresh();
     $('status').textContent=tr('Hálózat elfelejtve. Ha ez volt az utolsó mentett kapcsolat, indítsd újra a rádiót az AP képernyőhöz.');
   }catch(error){$('status').textContent=`Elfelejtés sikertelen: ${error.message}`;$('status').className='error';}}
+window.fbWifiUpdated=()=>{previousSaved='';refresh()};
 function render(data){
   $('playlist-link').hidden=!data.connected;
   $('current').textContent=data.connected?`${tr('Kapcsolódva')}: ${data.ssid||'Wi-Fi'} · IP: ${location.host}`:

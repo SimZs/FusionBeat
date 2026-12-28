@@ -643,6 +643,21 @@
     "clock.africa": "Africa",
     "clock.north": "America de Nord",
     "clock.south": "America de Sud",
-    "clock.oceania": "Oceania"
+    "clock.oceania": "Oceania",
+    "web.wifi.csv_import": "Importă wifi.csv",
+    "web.wifi.csv_limit": "Poți salva cel mult 8 rețele.",
+    "web.wifi.csv_invalid": "Fișier wifi.csv nevalid. Folosește UTF-8 și tabulatoare.",
+    "web.wifi.csv_failed": "Importul a eșuat. Încearcă din nou.",
+    "web.wifi.csv_none": "Nu există rețele noi.",
+    "web.wifi.csv_confirm": "Salvezi rețelele noi? Cele existente rămân neschimbate.",
+    "web.wifi.csv_http": "Parolele sunt trimise la radio prin HTTP. Continuă doar într-o rețea de încredere.",
+    "web.wifi.csv_added": "Rețele noi adăugate",
+    "display.idle_suffix": "în pauză",
+    "web.display.idle_only": "Doar când redarea este oprită sau în pauză",
+    "web.display.move_clock": "Mișcă ceasul",
+    "web.display.clock_style": "Stilul ceasului în repaus",
+    "web.display.classic": "Clasic",
+    "web.display.digital": "Cu șapte segmente",
+    "web.display.flip": "Cu clapete"
   }
 }

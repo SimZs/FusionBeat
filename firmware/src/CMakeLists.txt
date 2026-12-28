@@ -81,6 +81,7 @@ idf_component_register(
         "ui/font_latin_16.c"
         ${skin_sources}
         "ui/font_clock_96.c"
+        "ui/font_clock_styles.c"
         "ui/fusionbeat_stars_18.c"
         "ui/fusionbeat_battery_source_18.c"
         "ui/fusionbeat_settings_32.c"

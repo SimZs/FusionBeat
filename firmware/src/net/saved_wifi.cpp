@@ -348,6 +348,71 @@ void SavedWifi::completeBoot() {
     xSemaphoreGive(mutex_);
 }
 
+WifiImportResult SavedWifi::importNetworks(char* rows, size_t& added) {
+    added = 0;
+    if (!rows || !*rows) return WifiImportResult::Invalid;
+    if (!ready_.load(std::memory_order_acquire) || reducedMode()) return WifiImportResult::Busy;
+    struct Batch {
+        Credential networks[8];
+        char ignored[32][33];
+    };
+    // Keep both copies of the credential store off the HTTP task's stack.
+    auto* batch = static_cast<Batch*>(heap_caps_calloc(1, sizeof(Batch), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!batch) return WifiImportResult::StorageError;
+    xSemaphoreTake(mutex_, portMAX_DELAY);
+    const auto commit = [&]() -> WifiImportResult {
+        if (pending_valid_ || snapshot_.connecting || attempt_active_) return WifiImportResult::Busy;
+        std::memcpy(batch->networks, credentials_, sizeof(credentials_));
+        size_t count = count_;
+        size_t lines = 0;
+        for (char* ssid = rows; ssid; ) {
+            if (++lines > 8) return WifiImportResult::Invalid;
+            char* next = std::strchr(ssid, '\n');
+            if (next) *next++ = '\0';
+            char* pass = std::strchr(ssid, '\t');
+            if (!pass) return WifiImportResult::Invalid;
+            *pass++ = '\0';
+            if (!validSsid(ssid) || *ssid == '#' || std::strncmp(ssid, "\xEF\xBB\xBF", 3) == 0 ||
+                !validCredential(ssid, pass)) return WifiImportResult::Invalid;
+            for (const char* c = pass; *c; ++c)
+                if (static_cast<unsigned char>(*c) < 32) return WifiImportResult::Invalid;
+            size_t i = 0;
+            while (i < count && std::strcmp(batch->networks[i].ssid, ssid) != 0) ++i;
+            if (i == count) {
+                if (count == 8) return WifiImportResult::Full;
+                auto& item = batch->networks[count++];
+                std::strcpy(item.ssid, ssid);
+                std::strcpy(item.password, pass);
+                item.own = true;
+            } else if (i >= count_ && std::strcmp(batch->networks[i].password, pass) != 0) {
+                return WifiImportResult::Invalid;
+            }
+            ssid = next;
+        }
+        if (count == count_) return WifiImportResult::Ok;
+        size_t ignored = 0;
+        for (size_t i = 0; i < forgotten_count_; ++i) {
+            size_t j = count_;
+            while (j < count && std::strcmp(batch->networks[j].ssid, forgotten_[i]) != 0) ++j;
+            if (j == count) std::memcpy(batch->ignored[ignored++], forgotten_[i], sizeof(forgotten_[i]));
+        }
+        if (!persistCredentials(batch->networks, count, batch->ignored, ignored))
+            return WifiImportResult::StorageError;
+        added = count - count_;
+        std::memcpy(credentials_, batch->networks, sizeof(credentials_));
+        std::memcpy(forgotten_, batch->ignored, sizeof(forgotten_));
+        count_ = count;
+        forgotten_count_ = ignored;
+        ++snapshot_.revision;
+        return WifiImportResult::Ok;
+    };
+    const auto result = commit();
+    xSemaphoreGive(mutex_);
+    std::memset(static_cast<void*>(batch), 0, sizeof(Batch));
+    heap_caps_free(batch);
+    return result;
+}
+
 WifiForgetResult SavedWifi::forget(const char* ssid) {
     if (!ready_.load(std::memory_order_acquire) || !validSsid(ssid)) return WifiForgetResult::NotFound;
     xSemaphoreTake(mutex_, portMAX_DELAY);

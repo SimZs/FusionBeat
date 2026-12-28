@@ -37,6 +37,7 @@
 #include "net/settings_page.h"
 #include "net/web_favicon.h"
 #include "net/web_i18n.h"
+#include "net/wifi_import_script.h"
 #include "net/wifi_setup_page.h"
 
 namespace {
@@ -592,6 +593,19 @@ bool PlaylistWeb::begin() {
     wifi_scan.method = HTTP_POST;
     wifi_scan.handler = scanWifi;
     wifi_scan.user_ctx = this;
+    httpd_uri_t wifi_import{};
+    wifi_import.uri = "/api/wifi/import";
+    wifi_import.method = HTTP_POST;
+    wifi_import.handler = importWifi;
+    wifi_import.user_ctx = this;
+    httpd_uri_t wifi_script{};
+    wifi_script.uri = "/wifi-import.js";
+    wifi_script.method = HTTP_GET;
+    wifi_script.handler = [](httpd_req_t* req) -> esp_err_t {
+        noCache(req);
+        httpd_resp_set_type(req, "application/javascript; charset=utf-8");
+        return httpd_resp_send(req, kWifiImportScript, sizeof(kWifiImportScript) - 1);
+    };
     httpd_uri_t wifi_forget{};
     wifi_forget.uri = "/api/wifi/forget";
     wifi_forget.method = HTTP_POST;
@@ -703,6 +717,8 @@ bool PlaylistWeb::begin() {
         httpd_register_uri_handler(server_, &wifi_status) != ESP_OK ||
         httpd_register_uri_handler(server_, &wifi_connect) != ESP_OK ||
         httpd_register_uri_handler(server_, &wifi_scan) != ESP_OK ||
+        httpd_register_uri_handler(server_, &wifi_import) != ESP_OK ||
+        httpd_register_uri_handler(server_, &wifi_script) != ESP_OK ||
         httpd_register_uri_handler(server_, &wifi_forget) != ESP_OK ||
         httpd_register_uri_handler(server_, &settings_read) != ESP_OK ||
         httpd_register_uri_handler(server_, &settings_write) != ESP_OK ||
@@ -1167,10 +1183,10 @@ esp_err_t PlaylistWeb::readSettings(httpd_req_t* request) {
         httpd_resp_sendstr_chunk(request, ",\"display\":") != ESP_OK) return ESP_FAIL;
     const hal::TouchCalibrationStatus touch_calibration =
         hal::Xpt2046Touch::calibrationStatus();
-    char display_json[640]{};
+    char display_json[720]{};
     const int display_json_length = std::snprintf(
         display_json, sizeof(display_json),
-        "{\"brightness\":%u,\"dimBrightness\":%u,\"currentBrightness\":%u,\"dimTimeout\":%u,\"screensaverTimeout\":%u,\"rotation180\":%s,\"inverted\":%s},"
+        "{\"brightness\":%u,\"dimBrightness\":%u,\"currentBrightness\":%u,\"dimTimeout\":%u,\"screensaverTimeout\":%u,\"screensaverIdleOnly\":%s,\"screensaverMove\":%s,\"screensaverFont\":%u,\"rotation180\":%s,\"inverted\":%s},"
         "\"touchCalibration\":{\"available\":%s,\"stored\":%s,\"active\":%s,\"phase\":\"%s\",\"step\":%u,\"total\":%u,\"maximumError\":%.1f},"
         "\"equalizer\":{\"preset\":%u,\"bands\":[%d,%d,%d,%d,%d],"
         "\"customBands\":[%d,%d,%d,%d,%d]},\"ledStrip\":",
@@ -1179,6 +1195,9 @@ esp_err_t PlaylistWeb::readSettings(httpd_req_t* request) {
         static_cast<unsigned>(hal::currentDisplayBrightness()),
         static_cast<unsigned>(settings.display_dim_timeout_seconds),
         static_cast<unsigned>(settings.screensaver_timeout_seconds),
+        settings.screensaver_idle_only ? "true" : "false",
+        settings.screensaver_move ? "true" : "false",
+        static_cast<unsigned>(settings.screensaver_font),
         settings.display_rotation_180 ? "true" : "false",
         settings.display_inverted ? "true" : "false",
         touch_calibration.available ? "true" : "false",
@@ -1608,9 +1627,27 @@ esp_err_t PlaylistWeb::writeSettings(httpd_req_t* request) {
                                            "Incomplete display setting");
             *values[index]++ = '\0';
         }
-        if (std::strchr(values[3], '\n'))
-            return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
-                                       "Invalid display setting");
+        if (char* flags = std::strchr(values[3], '\n')) {
+            *flags++ = '\0';
+            const size_t size = std::strlen(flags);
+            if ((size != 3 && size != 5) ||
+                (size == 5 && (flags[3] != '\n' || flags[4] < '0' || flags[4] > '2')) ||
+                flags[1] != '\n' ||
+                (flags[0] != '0' && flags[0] != '1') ||
+                (flags[2] != '0' && flags[2] != '1'))
+                return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST,
+                                           "Invalid screensaver settings");
+            command.screensaver_idle_only = flags[0] == '1';
+            command.screensaver_move = flags[2] == '1';
+            command.screensaver_font = size == 5 ? static_cast<uint8_t>(flags[4] - '0')
+                                                  : self->settings_.snapshot().screensaver_font;
+        } else {
+            // Older WebUI clients send only the four display values.
+            const auto previous = self->settings_.snapshot();
+            command.screensaver_idle_only = previous.screensaver_idle_only;
+            command.screensaver_move = previous.screensaver_move;
+            command.screensaver_font = previous.screensaver_font;
+        }
         const long brightness = std::strtol(values[0], nullptr, 10);
         const long dim = std::strtol(values[1], nullptr, 10);
         const long dim_timeout = std::strtol(values[2], nullptr, 10);
@@ -2135,6 +2172,45 @@ esp_err_t PlaylistWeb::scanWifi(httpd_req_t* request) {
     noCache(request);
     httpd_resp_set_status(request, "202 Accepted");
     return httpd_resp_sendstr(request, "Scan queued");
+}
+
+esp_err_t PlaylistWeb::importWifi(httpd_req_t* request) {
+    auto* self = static_cast<PlaylistWeb*>(request->user_ctx);
+    noCache(request);
+    char marker[4]{};
+    if (httpd_req_get_hdr_value_str(request, "X-FusionBeat-Wifi", marker, sizeof(marker)) != ESP_OK ||
+        std::strcmp(marker, "1") != 0)
+        return httpd_resp_send_err(request, HTTPD_403_FORBIDDEN, "Wi-Fi setup header required");
+    constexpr size_t limit = 8 * (32 + 1 + 63 + 1) - 1;
+    const size_t size = request->content_len;
+    if (!size || size > limit) return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid Wi-Fi data");
+    auto* data = static_cast<char*>(heap_caps_malloc(size + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!data) return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Not enough memory");
+    size_t used = 0, added = 0;
+    while (used < size) {
+        const int n = httpd_req_recv(request, data + used, size - used);
+        if (n <= 0) break;
+        used += static_cast<size_t>(n);
+    }
+    data[used] = 0;
+    auto result = WifiImportResult::Invalid;
+    if (used == size && std::strlen(data) == size)
+        result = self->wifi_.importNetworks(data, added);
+    std::memset(data, 0, size + 1);
+    heap_caps_free(data);
+    if (used != size) return httpd_resp_send_err(request, HTTPD_408_REQ_TIMEOUT, "Incomplete import");
+    if (result == WifiImportResult::Invalid)
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid Wi-Fi data");
+    if (result == WifiImportResult::StorageError)
+        return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Could not save networks");
+    if (result == WifiImportResult::Busy || result == WifiImportResult::Full) {
+        httpd_resp_set_status(request, "409 Conflict");
+        return httpd_resp_sendstr(request, result == WifiImportResult::Busy ? "busy" : "full");
+    }
+    char response[24]{};
+    std::snprintf(response, sizeof(response), "{\"added\":%u}", static_cast<unsigned>(added));
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, response);
 }
 
 esp_err_t PlaylistWeb::forgetWifi(httpd_req_t* request) {

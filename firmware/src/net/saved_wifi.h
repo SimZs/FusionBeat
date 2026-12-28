@@ -27,6 +27,7 @@ struct WifiSavedNetwork {
     bool own = false; // false: inherited from Edge's read-only wifi.csv.
 };
 
+enum class WifiImportResult : uint8_t { Ok, Invalid, Busy, Full, StorageError };
 enum class WifiForgetResult : uint8_t { Ok, NotFound, Busy, StorageError };
 
 struct WifiSnapshot {
@@ -56,6 +57,8 @@ public:
     void requestReducedMode(); // AP list action, on the UI task.
     bool reducedMode() const { return reduced_mode_.load(); }
     void completeBoot();
+    // Normalized UTF-8 TSV from the browser. The buffer is modified in place.
+    WifiImportResult importNetworks(char* rows, size_t& added);
     WifiForgetResult forget(const char* ssid);
     void cancelPending();
     void disconnectForPending(); // Main app task, after playback has stopped.

@@ -643,6 +643,21 @@
     "clock.africa": "Afrika",
     "clock.north": "Észak-Amerika",
     "clock.south": "Dél-Amerika",
-    "clock.oceania": "Óceánia"
+    "clock.oceania": "Óceánia",
+    "web.wifi.csv_import": "wifi.csv importálása",
+    "web.wifi.csv_limit": "Legfeljebb 8 hálózat menthető.",
+    "web.wifi.csv_invalid": "Hibás wifi.csv. UTF-8 és tabulátor szükséges.",
+    "web.wifi.csv_failed": "Az importálás sikertelen. Próbáld újra.",
+    "web.wifi.csv_none": "Nincs új hálózat.",
+    "web.wifi.csv_confirm": "Új hálózatok mentése? A meglévők változatlanok maradnak.",
+    "web.wifi.csv_http": "A jelszavak HTTP-n jutnak el a rádióra. Csak megbízható hálózaton folytasd.",
+    "web.wifi.csv_added": "Új hálózatok száma",
+    "display.idle_suffix": "szünetben",
+    "web.display.idle_only": "Csak leállításkor vagy szünetben",
+    "web.display.move_clock": "Óra mozgatása",
+    "web.display.clock_style": "Képernyővédő órastílusa",
+    "web.display.classic": "Klasszikus",
+    "web.display.digital": "Hétszegmenses",
+    "web.display.flip": "Lapozós"
   }
 }

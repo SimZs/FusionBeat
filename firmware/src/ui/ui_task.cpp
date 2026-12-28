@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <string>
 #include <ctime>
 
 #include "app/event_bus.h"
@@ -577,6 +578,25 @@ uint8_t display_brightness_percent = 100;
 uint8_t display_dim_percent = 20;
 uint16_t display_dim_timeout_seconds = 0;
 uint16_t screensaver_timeout_seconds = 0;
+bool screensaver_idle_only = false;
+bool screensaver_move = true;
+uint8_t screensaver_font = 0;
+
+void apply_screensaver_font() {
+    if (!screensaver_clock) return;
+#if defined(FUSIONBEAT_DISPLAY_SSD1322)
+    const lv_font_t* choices[] = {&fusionbeat_font_latin_28, &fb_digital_36, &fb_flip_36};
+#else
+    const lv_font_t* choices[] = {
+        kSmallLandscape ? &lv_font_montserrat_48 : &fusionbeat_clock_96,
+        kSmallLandscape ? &fb_digital_52 : &fb_digital_88,
+        kSmallLandscape ? &fb_flip_52 : &fb_flip_88};
+#endif
+    lv_obj_set_style_text_font(screensaver_clock,
+        choices[screensaver_font < std::size(choices) ? screensaver_font : 0], 0);
+}
+
+int64_t last_playback_us = 0;
 bool display_rotation_180 = false;
 bool display_inverted = board::kLcdInvertColors;
 
@@ -1127,23 +1147,17 @@ void set_screensaver_clock_text(const char* text) {
 }
 
 void move_screensaver_clock(int64_t now_us) {
-    if (!screensaver_clock_group ||
+    if (!screensaver_move || !screensaver_clock_group ||
         display_idle_stage != DisplayIdleStage::Screensaver ||
         now_us < screensaver_next_move_us) return;
-    struct Position { lv_align_t align; int16_t x; int16_t y; };
-    // The native 96 px clock is clipped by a 10 px safe area.  Move it only
-    // vertically so even 12-hour values remain fully visible.
-    constexpr Position positions[] = {
-        {LV_ALIGN_CENTER, 0, 0},
-        {LV_ALIGN_CENTER, 0, -80},
-        {LV_ALIGN_CENTER, 0, -40},
-        {LV_ALIGN_CENTER, 0, 40},
-        {LV_ALIGN_CENTER, 0, 80},
-    };
+    // Keep the entire clock group inside the safe area, including on 64px OLED.
+    const int travel = std::clamp<int>((lv_obj_get_height(screensaver_safe_area) -
+        lv_obj_get_height(screensaver_clock_group)) / 2, 0, 80);
+    constexpr int steps[] = {0, -2, -1, 1, 2};
     screensaver_position = static_cast<uint8_t>(
-        (screensaver_position + 1) % std::size(positions));
-    const Position& position = positions[screensaver_position];
-    lv_obj_align(screensaver_clock_group, position.align, position.x, position.y);
+        (screensaver_position + 1) % std::size(steps));
+    lv_obj_align(screensaver_clock_group, LV_ALIGN_CENTER, 0,
+                 steps[screensaver_position] * travel / 2);
     screensaver_next_move_us = now_us + 15 * 1000000LL;
 }
 
@@ -1154,6 +1168,7 @@ void set_screensaver_visible(bool visible, int64_t now_us) {
     command.enabled = visible;
     app::post_command(command);
     if (visible) {
+        apply_screensaver_font();
         enforce_screensaver_palette();
         screensaver_position = 0;
         lv_obj_center(screensaver_clock_group);
@@ -1183,8 +1198,21 @@ void update_display_idle(int64_t now_us) {
     update_backlight_fade(now_us);
     if (standby_active || !last_display_activity_us) return;
     const int64_t idle_us = now_us - last_display_activity_us;
+    const bool playing = shown_player_playback == app::Playback::Playing ||
+        (shown_media_source == app::ui_contract::MediaSource::Bluetooth &&
+         shown_bluetooth_role == app::BluetoothRole::Sink &&
+         shown_bluetooth_playback == app::Playback::Playing);
+    if (playing) last_playback_us = now_us;
+    if (screensaver_idle_only && playing &&
+        display_idle_stage == DisplayIdleStage::Screensaver) {
+        handle_display_activity(now_us);
+        return;
+    }
+    // Playback delays only the clock. Backlight dimming keeps its own timer.
+    const int64_t saver_idle_us = screensaver_idle_only
+        ? now_us - std::max(last_display_activity_us, last_playback_us) : idle_us;
     if (screensaver_timeout_seconds &&
-        idle_us >= static_cast<int64_t>(screensaver_timeout_seconds) * 1000000LL) {
+        saver_idle_us >= static_cast<int64_t>(screensaver_timeout_seconds) * 1000000LL) {
         if (display_idle_stage != DisplayIdleStage::Screensaver) {
             display_idle_stage = DisplayIdleStage::Screensaver;
             set_screensaver_visible(true, now_us);
@@ -2305,19 +2333,28 @@ uint32_t display_timeout_index(uint16_t seconds) {
     return 0;
 }
 
+constexpr size_t kTimeoutCount = std::size(kDisplayTimeoutOptions);
+constexpr size_t kSaverCount = 2 * kTimeoutCount - 1; // Off occurs only once.
+
 void refresh_display_timeout_dropdown(lv_obj_t* dropdown, uint16_t selected) {
     if (!dropdown) return;
-    char options[160]{};
-    size_t used = 0;
-    for (size_t index = 0; index < std::size(kDisplayTimeoutOptions); ++index) {
-        const int written = std::snprintf(
-            options + used, sizeof(options) - used, "%s%s",
-            used ? "\n" : "", translated(display_timeout_text(index)));
-        if (written < 0 || static_cast<size_t>(written) >= sizeof(options) - used) break;
-        used += static_cast<size_t>(written);
+    const bool saver = dropdown == settings_display_screensaver_dropdown;
+    std::string options;
+    options.reserve(saver ? 384 : 128);
+    for (size_t i = 0; i < (saver ? kSaverCount : kTimeoutCount); ++i) {
+        if (i) options += '\n';
+        const bool idle_only = i >= kTimeoutCount;
+        options += translated(display_timeout_text(idle_only ? i - kTimeoutCount + 1 : i));
+        if (idle_only) {
+            options += " (";
+            options += translated(app::TextId::ScreensaverIdleSuffix);
+            options += ')';
+        }
     }
-    lv_dropdown_set_options(dropdown, options);
-    lv_dropdown_set_selected(dropdown, display_timeout_index(selected));
+    lv_dropdown_set_options(dropdown, options.c_str());
+    uint32_t index = display_timeout_index(selected);
+    if (saver && screensaver_idle_only && index) index += kTimeoutCount - 1;
+    lv_dropdown_set_selected(dropdown, index);
 }
 
 void refresh_display_brightness_value() {
@@ -2478,7 +2515,7 @@ void display_settings_save_cb(lv_event_t*) {
     const uint32_t screensaver_index = lv_dropdown_get_selected(
         settings_display_screensaver_dropdown);
     if (dim_index >= std::size(kDisplayTimeoutOptions) ||
-        screensaver_index >= std::size(kDisplayTimeoutOptions)) return;
+        screensaver_index >= kSaverCount) return;
     app::Command command{};
     command.kind = app::CommandKind::SetDisplaySettings;
     command.display_brightness_percent = static_cast<uint8_t>(
@@ -2486,8 +2523,12 @@ void display_settings_save_cb(lv_event_t*) {
     command.display_dim_percent = static_cast<uint8_t>(
         lv_slider_get_value(settings_display_reduced_brightness_slider));
     command.display_dim_timeout_seconds = kDisplayTimeoutOptions[dim_index];
-    command.screensaver_timeout_seconds =
-        kDisplayTimeoutOptions[screensaver_index];
+    command.screensaver_idle_only = screensaver_index >= kTimeoutCount ||
+        (screensaver_index == 0 && screensaver_idle_only);
+    command.screensaver_move = screensaver_move;
+    command.screensaver_font = screensaver_font;
+    command.screensaver_timeout_seconds = kDisplayTimeoutOptions[
+        screensaver_index >= kTimeoutCount ? screensaver_index - kTimeoutCount + 1 : screensaver_index];
     if (!app::post_command(command)) {
         set_translated_label(settings_menu_message,
                              app::TextId::SettingsSaveFailed);
@@ -13198,6 +13239,10 @@ void apply_event(const app::UiEvent& event) {
         display_dim_percent = event.display_dim_percent;
         display_dim_timeout_seconds = event.display_dim_timeout_seconds;
         screensaver_timeout_seconds = event.screensaver_timeout_seconds;
+        screensaver_idle_only = event.screensaver_idle_only;
+        screensaver_move = event.screensaver_move;
+        screensaver_font = event.screensaver_font;
+        apply_screensaver_font();
         const int64_t now_us = esp_timer_get_time();
         if (display_idle_stage == DisplayIdleStage::Screensaver) {
             set_screensaver_visible(false, now_us);
@@ -13999,6 +14044,9 @@ bool start(net::SavedWifi& wifi, const app::LocalizationRegistry& languages,
     display_dim_percent = settings.display_dim_percent;
     display_dim_timeout_seconds = settings.display_dim_timeout_seconds;
     screensaver_timeout_seconds = settings.screensaver_timeout_seconds;
+    screensaver_idle_only = settings.screensaver_idle_only;
+    screensaver_move = settings.screensaver_move;
+    screensaver_font = settings.screensaver_font;
     display_rotation_180 = settings.display_rotation_180;
     display_inverted = settings.display_inverted;
     hal::setDisplayInverted(display_inverted);

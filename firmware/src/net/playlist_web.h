@@ -130,6 +130,7 @@ private:
     static esp_err_t readWifi(httpd_req_t* request);
     static esp_err_t connectWifi(httpd_req_t* request);
     static esp_err_t scanWifi(httpd_req_t* request);
+    static esp_err_t importWifi(httpd_req_t* request);
     static esp_err_t forgetWifi(httpd_req_t* request);
     static esp_err_t readSettings(httpd_req_t* request);
     static esp_err_t writeSettings(httpd_req_t* request);

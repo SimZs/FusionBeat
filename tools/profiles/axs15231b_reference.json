@@ -145,7 +145,7 @@
   },
   "battery": {
     "enabled": false,
-    "adc_gpio": 3,
+    "adc_gpio": 5,
     "divider_top_ohm": 33000,
     "divider_bottom_ohm": 100000,
     "attenuation": "ADC_ATTEN_DB_12",

@@ -643,6 +643,21 @@
     "clock.africa": "Afrika",
     "clock.north": "Noord-Amerika",
     "clock.south": "Zuid-Amerika",
-    "clock.oceania": "Oceanië"
+    "clock.oceania": "Oceanië",
+    "web.wifi.csv_import": "wifi.csv importeren",
+    "web.wifi.csv_limit": "Je kunt maximaal 8 netwerken opslaan.",
+    "web.wifi.csv_invalid": "Ongeldige wifi.csv. Gebruik UTF-8 en tabs.",
+    "web.wifi.csv_failed": "Importeren mislukt. Probeer het opnieuw.",
+    "web.wifi.csv_none": "Geen nieuwe netwerken.",
+    "web.wifi.csv_confirm": "Nieuwe netwerken opslaan? Bestaande blijven ongewijzigd.",
+    "web.wifi.csv_http": "Wachtwoorden worden via HTTP naar de radio verzonden. Ga alleen verder op een vertrouwd netwerk.",
+    "web.wifi.csv_added": "Nieuwe netwerken toegevoegd",
+    "display.idle_suffix": "in rust",
+    "web.display.idle_only": "Alleen bij stoppen of pauzeren",
+    "web.display.move_clock": "Klok verplaatsen",
+    "web.display.clock_style": "Klokstijl van de schermbeveiliging",
+    "web.display.classic": "Klassiek",
+    "web.display.digital": "Zevensegmenten",
+    "web.display.flip": "Klapscherm"
   }
 }

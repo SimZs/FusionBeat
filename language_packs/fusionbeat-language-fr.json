@@ -643,6 +643,21 @@
     "clock.africa": "Afrique",
     "clock.north": "Amérique du Nord",
     "clock.south": "Amérique du Sud",
-    "clock.oceania": "Océanie"
+    "clock.oceania": "Océanie",
+    "web.wifi.csv_import": "Importer wifi.csv",
+    "web.wifi.csv_limit": "Vous pouvez enregistrer jusqu’à 8 réseaux.",
+    "web.wifi.csv_invalid": "Fichier wifi.csv incorrect. Utilisez UTF-8 et des tabulations.",
+    "web.wifi.csv_failed": "Échec de l’importation. Réessayez.",
+    "web.wifi.csv_none": "Aucun nouveau réseau.",
+    "web.wifi.csv_confirm": "Enregistrer les nouveaux réseaux ? Les réseaux existants resteront inchangés.",
+    "web.wifi.csv_http": "Les mots de passe sont envoyés à la radio via HTTP. Continuez uniquement sur un réseau de confiance.",
+    "web.wifi.csv_added": "Réseaux ajoutés",
+    "display.idle_suffix": "en pause",
+    "web.display.idle_only": "Uniquement à l’arrêt ou en pause",
+    "web.display.move_clock": "Déplacer l’horloge",
+    "web.display.clock_style": "Style de l’horloge de veille",
+    "web.display.classic": "Classique",
+    "web.display.digital": "Sept segments",
+    "web.display.flip": "À volets"
   }
 }

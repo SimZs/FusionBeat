@@ -643,6 +643,21 @@
     "clock.africa": "Африка",
     "clock.north": "Северная Америка",
     "clock.south": "Южная Америка",
-    "clock.oceania": "Океания"
+    "clock.oceania": "Океания",
+    "web.wifi.csv_import": "Импорт wifi.csv",
+    "web.wifi.csv_limit": "Можно сохранить до 8 сетей.",
+    "web.wifi.csv_invalid": "Неверный файл wifi.csv. Используйте UTF-8 и табуляцию.",
+    "web.wifi.csv_failed": "Ошибка импорта. Повторите попытку.",
+    "web.wifi.csv_none": "Новых сетей нет.",
+    "web.wifi.csv_confirm": "Сохранить новые сети? Существующие останутся без изменений.",
+    "web.wifi.csv_http": "Пароли отправляются на радио по HTTP. Продолжайте только в доверенной сети.",
+    "web.wifi.csv_added": "Добавлено сетей",
+    "display.idle_suffix": "на паузе",
+    "web.display.idle_only": "Только при остановке или паузе",
+    "web.display.move_clock": "Движение часов",
+    "web.display.clock_style": "Стиль часов заставки",
+    "web.display.classic": "Классические",
+    "web.display.digital": "Семисегментные",
+    "web.display.flip": "Перекидные"
   }
 }

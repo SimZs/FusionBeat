@@ -159,6 +159,9 @@ struct Command {
     uint8_t display_dim_percent = 20;
     uint16_t display_dim_timeout_seconds = 0;
     uint16_t screensaver_timeout_seconds = 0;
+    bool screensaver_idle_only = false;
+    bool screensaver_move = true;
+    uint8_t screensaver_font = 0;
     LedStripSettings led_strip{};
     ClockTtsSettings clock_tts{};
     EqualizerSettings equalizer{};
@@ -289,6 +292,9 @@ struct UiEvent {
     uint8_t display_dim_percent = 20;
     uint16_t display_dim_timeout_seconds = 0;
     uint16_t screensaver_timeout_seconds = 0;
+    bool screensaver_idle_only = false;
+    bool screensaver_move = true;
+    uint8_t screensaver_font = 0;
     bool display_rotation_180 = false;
     bool display_inverted = false;
     LedStripSettings led_strip{};

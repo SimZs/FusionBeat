@@ -32,6 +32,9 @@ struct DeviceSettingsSnapshot {
     uint8_t display_dim_percent = 20;
     uint16_t display_dim_timeout_seconds = 0;
     uint16_t screensaver_timeout_seconds = 0;
+    bool screensaver_idle_only = false;
+    bool screensaver_move = true;
+    uint8_t screensaver_font = 0;
     bool display_rotation_180 = false;
     bool display_inverted = false;
     app::PowerButtonAction power_button_action =
@@ -88,7 +91,8 @@ public:
     bool setDisplaySettings(uint8_t brightness_percent,
                             uint8_t dim_percent,
                             uint16_t dim_timeout_seconds,
-                            uint16_t screensaver_timeout_seconds);
+                            uint16_t screensaver_timeout_seconds,
+                            bool idle_only, bool move_clock, uint8_t clock_font);
     bool setDisplayRotation180(bool enabled);
     bool setDisplayInverted(bool enabled);
     bool setPowerButtonAction(app::PowerButtonAction action);
@@ -121,6 +125,9 @@ private:
     uint8_t display_dim_percent_ = 20;
     uint16_t display_dim_timeout_seconds_ = 0;
     uint16_t screensaver_timeout_seconds_ = 0;
+    bool screensaver_idle_only_ = false;
+    bool screensaver_move_ = true;
+    uint8_t screensaver_font_ = 0;
     bool display_rotation_180_ = false;
     bool display_inverted_ = false;
     app::PowerButtonAction power_button_action_ =

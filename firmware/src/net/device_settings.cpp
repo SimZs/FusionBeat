@@ -209,6 +209,9 @@ DeviceSettingsSnapshot DeviceSettings::snapshot() const {
     result.display_dim_percent = display_dim_percent_;
     result.display_dim_timeout_seconds = display_dim_timeout_seconds_;
     result.screensaver_timeout_seconds = screensaver_timeout_seconds_;
+    result.screensaver_idle_only = screensaver_idle_only_;
+    result.screensaver_move = screensaver_move_;
+    result.screensaver_font = screensaver_font_;
     result.display_rotation_180 = display_rotation_180_;
     result.display_inverted = display_inverted_;
     result.power_button_action = power_button_action_;
@@ -251,6 +254,9 @@ void DeviceSettings::publish(const DeviceSettingsSnapshot& settings) {
     display_dim_percent_ = settings.display_dim_percent;
     display_dim_timeout_seconds_ = settings.display_dim_timeout_seconds;
     screensaver_timeout_seconds_ = settings.screensaver_timeout_seconds;
+    screensaver_idle_only_ = settings.screensaver_idle_only;
+    screensaver_move_ = settings.screensaver_move;
+    screensaver_font_ = settings.screensaver_font;
     display_rotation_180_ = settings.display_rotation_180;
     display_inverted_ = settings.display_inverted;
     power_button_action_ = settings.power_button_action;
@@ -305,7 +311,7 @@ bool DeviceSettings::persist(const DeviceSettingsSnapshot& settings) const {
     const char* language_slot = settings.language_index == app::kEnglishLanguage
         ? "english" : "user";
     bool okay = std::fprintf(file,
-        "language\t%s\ntheme\t%s\ntheme_automatic\t%u\nbrightness_automatic\t%u\nnamedays_enabled\t%u\ntts_enabled\t%u\ntts_interval\t%u\ntts_quiet_enabled\t%u\ntts_quiet_from\t%u\ntts_quiet_to\t%u\nbt_trim_db\t%d\nvolume\t%u\naudio_output\t%s\nntp_server\t%s\ntime_zone\t%s\nclock_format\t%s\ndisplay_brightness\t%u\ndisplay_dim_percent\t%u\ndisplay_dim_timeout\t%u\nscreensaver_timeout\t%u\ndisplay_rotation_180\t%u\ndisplay_driver\t%s\ndisplay_inverted\t%u\npower_button_action\t%s\nequalizer_preset\t%u\nequalizer_bands\t%d,%d,%d,%d,%d\nequalizer_custom_bands\t%d,%d,%d,%d,%d\nled_enabled\t%u\nled_screensaver\t%u\nled_effect\t%u\nled_brightness\t%u\nled_count\t%u\nweather_configured\t%u\nweather_query\t%s\nweather_units\t%s\nweather_region\t%s\nweather_country\t%s\nweather_location\t%s\nweather_latitude_e6\t%ld\nweather_longitude_e6\t%ld\nweather_time_zone\t%s\n",
+        "language\t%s\ntheme\t%s\ntheme_automatic\t%u\nbrightness_automatic\t%u\nnamedays_enabled\t%u\ntts_enabled\t%u\ntts_interval\t%u\ntts_quiet_enabled\t%u\ntts_quiet_from\t%u\ntts_quiet_to\t%u\nbt_trim_db\t%d\nvolume\t%u\naudio_output\t%s\nntp_server\t%s\ntime_zone\t%s\nclock_format\t%s\ndisplay_brightness\t%u\ndisplay_dim_percent\t%u\ndisplay_dim_timeout\t%u\nscreensaver_timeout\t%u\nscreensaver_idle_only\t%u\nscreensaver_move\t%u\nscreensaver_font\t%u\ndisplay_rotation_180\t%u\ndisplay_driver\t%s\ndisplay_inverted\t%u\npower_button_action\t%s\nequalizer_preset\t%u\nequalizer_bands\t%d,%d,%d,%d,%d\nequalizer_custom_bands\t%d,%d,%d,%d,%d\nled_enabled\t%u\nled_screensaver\t%u\nled_effect\t%u\nled_brightness\t%u\nled_count\t%u\nweather_configured\t%u\nweather_query\t%s\nweather_units\t%s\nweather_region\t%s\nweather_country\t%s\nweather_location\t%s\nweather_latitude_e6\t%ld\nweather_longitude_e6\t%ld\nweather_time_zone\t%s\n",
         language_slot, ::themeCode(settings.theme),
         settings.automatic_theme ? 1U : 0U,
         settings.automatic_brightness ? 1U : 0U,
@@ -322,6 +328,9 @@ bool DeviceSettings::persist(const DeviceSettingsSnapshot& settings) const {
         static_cast<unsigned>(settings.display_dim_percent),
         static_cast<unsigned>(settings.display_dim_timeout_seconds),
         static_cast<unsigned>(settings.screensaver_timeout_seconds),
+        settings.screensaver_idle_only ? 1U : 0U,
+        settings.screensaver_move ? 1U : 0U,
+        static_cast<unsigned>(settings.screensaver_font),
         settings.display_rotation_180 ? 1U : 0U,
         board::kDisplaySettingsProfile,
         settings.display_inverted ? 1U : 0U,
@@ -487,6 +496,14 @@ esp_err_t DeviceSettings::begin() {
                 if (parsed == 0 || (parsed >= 10 && parsed <= 3600)) {
                     loaded.display_dim_timeout_seconds = static_cast<uint16_t>(parsed);
                 } else repair = true;
+            } else if (std::strcmp(line, "screensaver_idle_only") == 0) {
+                loaded.screensaver_idle_only = std::strcmp(value, "1") == 0;
+            } else if (std::strcmp(line, "screensaver_move") == 0) {
+                loaded.screensaver_move = std::strcmp(value, "0") != 0;
+            } else if (std::strcmp(line, "screensaver_font") == 0) {
+                if (value[0] >= '0' && value[0] <= '2' && !value[1])
+                    loaded.screensaver_font = static_cast<uint8_t>(value[0] - '0');
+                else repair = true;
             } else if (std::strcmp(line, "screensaver_timeout") == 0) {
                 const long parsed = std::strtol(value, nullptr, 10);
                 if (parsed == 0 || (parsed >= 10 && parsed <= 7200)) {
@@ -906,7 +923,9 @@ bool DeviceSettings::setClockSettings(const char* ntp_server, const char* time_z
 bool DeviceSettings::setDisplaySettings(uint8_t brightness_percent,
                                         uint8_t dim_percent,
                                         uint16_t dim_timeout_seconds,
-                                        uint16_t screensaver_timeout_seconds) {
+                                        uint16_t screensaver_timeout_seconds,
+                                        bool idle_only, bool move_clock, uint8_t clock_font) {
+    if (clock_font > 2) return false;
     if (!validDisplaySettings(brightness_percent, dim_percent,
                               dim_timeout_seconds,
                               screensaver_timeout_seconds)) return false;
@@ -915,6 +934,9 @@ bool DeviceSettings::setDisplaySettings(uint8_t brightness_percent,
     next.display_dim_percent = dim_percent;
     next.display_dim_timeout_seconds = dim_timeout_seconds;
     next.screensaver_timeout_seconds = screensaver_timeout_seconds;
+    next.screensaver_idle_only = idle_only;
+    next.screensaver_move = move_clock;
+    next.screensaver_font = clock_font;
     if (!persist(next)) return false;
     publish(next);
     ESP_LOGI(kTag, "saved display=%u/%u%% idle=%u/%us",
