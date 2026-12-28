@@ -49,6 +49,8 @@ A FusionBeat ESP32-S3-ra épülő, érintőkijelzővel is használható internet
 | [Guition JC3248W535C](https://www.aliexpress.com/item/1005007566332450.html) | 3,5″ | 480 × 320 | QSPI |
 | [SSD1322 OLED](docs/INSTALL.hu.md#ssd1322-oled) | — | 256 × 64 | SPI |
 
+A [Waveshare ESP32-S3-Touch-LCD-3.5B profilja](tools/profiles/waveshare_35b_reference.json) egyelőre kísérleti. A firmware lefordult, a fizikai panelen még ellenőrizni kell a működését. Köszönjük Szabó Lászlónak az [alapul szolgáló fejlesztést](https://github.com/SimZs/FusionBeat/pull/4)!
+
 Az **SSD1322** szürkeárnyalatos OLED kijelzőhöz a telepítő automatikusan kiválasztja a [saját skint](tools/skins/SSD1322). A rádiót enkóderrel vagy infravörös távirányítóval kezelheted.
 
 **A 4,3″-os Guition JC4827W543C gyári N4R8 modulját cserélni kell.** A lépéseket a [JC4827W543C átalakítási útmutatójában](docs/Boards/JC4827W543C.hu.md) találod.
@@ -89,6 +91,10 @@ A yoRadio `wifi.csv` fájlját telepítés előtt a **Setup WiFi → Import wifi
 
 Ha a profilban engedélyezted az [analóg akkumulátormérést](docs/INSTALL.hu.md#akkumulátormérés-és-töltöttségjelzés), a WebUI **Beállítások → Akkumulátor kalibrálása** menüjében pontosíthatod a kijelzett feszültséget és töltöttséget. A működő rádiónál mérd meg multiméterrel az akkumulátor feszültségét, írd be voltban (például **3,46**), majd válaszd a **Kalibrálás** gombot. A korrekció újraindítás után is megmarad. A **Kalibráció törlése** gombbal visszaállhatsz a profil szerinti mérésre.
 
+### Képernyőkép mentése
+
+Nyisd meg a rádión azt a képernyőt, amelyet meg szeretnél mutatni. A WebUI-ban válaszd a **Beállítások → Névjegy → Képernyőkép mentése** gombot. A böngésző néhány másodperc alatt PNG-fájlba menti a képet a kijelző eredeti felbontásában. Lejátszás közben is használhatod. Ha kevés a szabad memória vagy alacsony a hangpuffer szintje, várj néhány másodpercet, majd próbáld újra.
+
 ### Képernyővédő
 
 A **Beállítások → Kijelző** menüben válassz időtartamot. A **(szünetben)** jelölésű lehetőségeknél az időzítés a lejátszás leállításakor vagy szüneteltetésekor indul. Amikor újra elindítod a zenét, visszatér a lejátszó. A fényerő csökkentésének külön időzítője van.
@@ -120,10 +126,11 @@ Bármelyik módot kiválaszthatod kézzel is. A rádió azonnal átváltja a má
 
 ## Változásnapló
 
-A DLNA-javításokhoz elegendő az OTA firmware-frissítés. Ha a 261228-battery-cal kiadáshoz már feltöltötted a megfelelő [nyelvi fájlt](language_packs/), azt most nem kell újra feltöltened.
+A már telepített rádión OTA-val frissítheted a firmware-t. Ha másodlagos nyelvet használsz, az új feliratokhoz töltsd fel a friss [nyelvi fájlt](language_packs/) is a WebUI-ban.
 
 | Dátum | Verzió vagy forrásazonosító | Változás |
 |---|---|---|
+| 2026-12-28 | **[261228-screenshot](https://github.com/SimZs/FusionBeat/commit/c6ebab1)** | PNG-képernyőkép a WebUI-ból. Javult az ékezetes dalcímek kezelése az ICY, az Icecast és a MyOnlineRadio adatainál. A Station Manager írásakor is megjelenik az áttetsző mentési üzenet. Javított WebUI-feliratok az IR-távirányítónál és az ébresztéseknél, 11 frissített nyelvi fájl és kísérleti Waveshare 3.5B profil. |
 | 2026-12-28 | **[261228-dlna](https://github.com/SimZs/FusionBeat/commit/3afd8b0)** | A rádió kisebb részletekben kéri le a nagy DLNA-albumokat, így a Windows Media Player hosszú számlistáit is be tudja olvasni. A kijelző és a WebUI elrejti a lejátszásgombot az üresnek vagy csak képeket, videókat tartalmazónak felismert mappáknál. |
 | 2026-12-28 | **[261228-battery-cal](https://github.com/SimZs/FusionBeat/commit/2317869)** | A rádió saját akkumulátorának mérése a WebUI-ban multiméterrel kalibrálható. A profil ellenállásértékei változatlanok. Mind a 11 nyelvi csomag frissült. |
 | 2026-12-28 | **[261228-screensaver-wifi](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Három órastílus, kikapcsolható óramozgás és csak szünetben vagy leállításkor induló képernyővédő. A WebUI és az első indítás beállítóoldala is fogadja a `wifi.csv` fájlt. Mind a 11 nyelvi csomag frissült. |

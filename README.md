@@ -49,6 +49,8 @@ FusionBeat is an ESP32-S3 internet radio with optional touchscreen controls. Lis
 | [Guition JC3248W535C](https://www.aliexpress.com/item/1005007566332450.html) | 3.5″ | 480 × 320 | QSPI |
 | [SSD1322 OLED](docs/INSTALL.md#ssd1322-oled) | — | 256 × 64 | SPI |
 
+The [Waveshare ESP32-S3-Touch-LCD-3.5B profile](tools/profiles/waveshare_35b_reference.json) is experimental. The firmware builds successfully and still needs testing on the board. Thanks to László Szabó for the [original contribution](https://github.com/SimZs/FusionBeat/pull/4).
+
 For the **SSD1322** grayscale OLED display, the installer automatically selects the [dedicated skin](tools/skins/SSD1322). Use a rotary encoder or an infrared remote to control the radio.
 
 **The factory N4R8 module on the 4.3″ Guition JC4827W543C must be replaced.** See the [JC4827W543C modification guide](docs/Boards/JC4827W543C.md).
@@ -89,6 +91,10 @@ Before installation, use **Setup WiFi → Import wifi.csv…** to load a yoRadio
 
 If your profile has [analog battery measurement](docs/INSTALL.md#battery-measurement-and-charge-indicators) enabled, open **Settings → Battery calibration** in the WebUI to adjust the voltage and charge level shown on the radio. With the radio running, measure the battery voltage with a multimeter, enter the value in volts (for example **3.46**) and select **Calibrate**. The correction survives restarts. Select **Reset calibration** to return to the profile settings.
 
+### Save a screenshot
+
+Open the screen you want to share on the radio. In the WebUI, select **Settings → About → Save screenshot**. After a few seconds, your browser saves a PNG at the display’s native resolution. You can do this during playback. If memory is low or the audio buffer is running low, wait a few seconds and try again.
+
 ### Screensaver
 
 Choose a timeout under **Settings → Display**. Options marked **(idle only)** start the timer when you stop or pause playback. The player returns as soon as playback resumes. Backlight dimming has its own timer.
@@ -120,10 +126,11 @@ You can also choose any of the three systems manually. The radio immediately con
 
 ## Changelog
 
-An OTA firmware update is enough for the DLNA fixes. If you already uploaded the [language file](language_packs/) for 261228-battery-cal, you can keep it.
+You can update an existing radio over the air (OTA). If you use a second language, upload the updated [language file](language_packs/) through the WebUI as well to get the new labels.
 
 | Date | Version or source ID | Change |
 |---|---|---|
+| 2026-12-28 | **[261228-screenshot](https://github.com/SimZs/FusionBeat/commit/c6ebab1)** | Save PNG screenshots from the WebUI. Improved handling of accented track titles from ICY, Icecast and MyOnlineRadio. A translucent message now appears when Station Manager writes to the radio. Corrected WebUI labels for IR controls and alarms, updated all 11 language packs and added an experimental Waveshare 3.5B profile. |
 | 2026-12-28 | **[261228-dlna](https://github.com/SimZs/FusionBeat/commit/3afd8b0)** | The radio fetches large DLNA listings in smaller batches so it can load long albums from Windows Media Player. The display and WebUI hide the play button for folders identified as empty or containing only photos or videos. |
 | 2026-12-28 | **[261228-battery-cal](https://github.com/SimZs/FusionBeat/commit/2317869)** | Calibrate the radio’s battery reading in the WebUI using a multimeter. Profile resistor values are unchanged. Updated all 11 language packs. |
 | 2026-12-28 | **[261228-screensaver-wifi](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Three clock styles, optional clock movement and an idle-only screensaver. Both the WebUI and the first-boot setup page accept `wifi.csv`. Updated all 11 language packs. |
