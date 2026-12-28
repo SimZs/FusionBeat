@@ -120,10 +120,11 @@ You can also choose any of the three systems manually. The radio immediately con
 
 ## Changelog
 
-Update the firmware to enable battery calibration on profiles with analog battery measurement. After an OTA update, upload the matching [language file](language_packs/) in the WebUI to see the new labels in your second language. English is built in.
+An OTA firmware update is enough for the DLNA fixes. If you already uploaded the [language file](language_packs/) for 261228-battery-cal, you can keep it.
 
 | Date | Version or source ID | Change |
 |---|---|---|
+| 2026-12-28 | **[261228-dlna](https://github.com/SimZs/FusionBeat/commit/3afd8b0)** | The radio fetches large DLNA listings in smaller batches so it can load long albums from Windows Media Player. The display and WebUI hide the play button for folders identified as empty or containing only photos or videos. |
 | 2026-12-28 | **[261228-battery-cal](https://github.com/SimZs/FusionBeat/commit/2317869)** | Calibrate the radio’s battery reading in the WebUI using a multimeter. Profile resistor values are unchanged. Updated all 11 language packs. |
 | 2026-12-28 | **[261228-screensaver-wifi](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Three clock styles, optional clock movement and an idle-only screensaver. Both the WebUI and the first-boot setup page accept `wifi.csv`. Updated all 11 language packs. |
 | 2026-12-28 | **[Installer 0.5.0](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Import yoRadio Wi-Fi networks. The JC3248W535EN profile now uses GPIO5 for battery measurement (off by default). The installer flags conflicts with the power button as you edit. |

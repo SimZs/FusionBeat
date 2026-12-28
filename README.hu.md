@@ -120,10 +120,11 @@ Bármelyik módot kiválaszthatod kézzel is. A rádió azonnal átváltja a má
 
 ## Változásnapló
 
-Az akkumulátor kalibrálásához frissítsd a firmware-t. OTA-frissítés után a magyar vagy más másodlagos nyelv új felirataihoz töltsd fel a megfelelő [nyelvi fájlt](language_packs/) is a WebUI-ban. Az angol be van építve.
+A DLNA-javításokhoz elegendő az OTA firmware-frissítés. Ha a 261228-battery-cal kiadáshoz már feltöltötted a megfelelő [nyelvi fájlt](language_packs/), azt most nem kell újra feltöltened.
 
 | Dátum | Verzió vagy forrásazonosító | Változás |
 |---|---|---|
+| 2026-12-28 | **[261228-dlna](https://github.com/SimZs/FusionBeat/commit/3afd8b0)** | A rádió kisebb részletekben kéri le a nagy DLNA-albumokat, így a Windows Media Player hosszú számlistáit is be tudja olvasni. A kijelző és a WebUI elrejti a lejátszásgombot az üresnek vagy csak képeket, videókat tartalmazónak felismert mappáknál. |
 | 2026-12-28 | **[261228-battery-cal](https://github.com/SimZs/FusionBeat/commit/2317869)** | A rádió saját akkumulátorának mérése a WebUI-ban multiméterrel kalibrálható. A profil ellenállásértékei változatlanok. Mind a 11 nyelvi csomag frissült. |
 | 2026-12-28 | **[261228-screensaver-wifi](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Három órastílus, kikapcsolható óramozgás és csak szünetben vagy leállításkor induló képernyővédő. A WebUI és az első indítás beállítóoldala is fogadja a `wifi.csv` fájlt. Mind a 11 nyelvi csomag frissült. |
 | 2026-12-28 | **[Installer 0.5.0](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | yoRadio Wi-Fi-import, a JC3248W535EN profilban alapból kikapcsolt akkumulátormérés a GPIO5-ön, azonnali figyelmeztetés a bekapcsológombbal való ütközésre. |
