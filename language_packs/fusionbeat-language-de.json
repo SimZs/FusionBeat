@@ -658,6 +658,21 @@
     "web.display.clock_style": "Uhrstil des Bildschirmschoners",
     "web.display.classic": "Klassisch",
     "web.display.digital": "Siebensegment",
-    "web.display.flip": "Fallblatt"
+    "web.display.flip": "Fallblatt",
+    "web.battery.title": "Akkukalibrierung",
+    "web.battery.guide": "Miss die Zellspannung bei laufendem Radio mit einem Multimeter. Warte auf einen stabilen Wert.",
+    "web.battery.reading": "Messwert des Radios",
+    "web.battery.gain": "Korrekturfaktor",
+    "web.battery.reference": "Multimeterwert (V)",
+    "web.battery.refresh": "Messwert aktualisieren",
+    "web.battery.apply": "Kalibrieren",
+    "web.battery.reset": "Kalibrierung zurücksetzen",
+    "web.battery.invalid": "Gib einen Wert zwischen 2,50 und 4,50 V ein.",
+    "web.battery.confirm": "Kalibrierung zurücksetzen?",
+    "web.battery.cleared": "Kalibrierung zurückgesetzt.",
+    "web.battery.saved": "Kalibrierung gespeichert.",
+    "web.battery.unavailable": "Kein gültiger Messwert.",
+    "web.battery.range": "Abweichung zu groß. Prüfe das Profil.",
+    "web.battery.failed": "Vorgang fehlgeschlagen. Versuche es erneut."
   }
 }

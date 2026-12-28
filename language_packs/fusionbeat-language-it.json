@@ -658,6 +658,21 @@
     "web.display.clock_style": "Stile orologio salvaschermo",
     "web.display.classic": "Classico",
     "web.display.digital": "A sette segmenti",
-    "web.display.flip": "A palette"
+    "web.display.flip": "A palette",
+    "web.battery.title": "Calibrazione batteria",
+    "web.battery.guide": "Misura la tensione della cella con un multimetro mentre la radio è accesa. Attendi che il valore si stabilizzi.",
+    "web.battery.reading": "Lettura della radio",
+    "web.battery.gain": "Fattore di correzione",
+    "web.battery.reference": "Lettura del multimetro (V)",
+    "web.battery.refresh": "Aggiorna misura",
+    "web.battery.apply": "Calibra",
+    "web.battery.reset": "Azzera calibrazione",
+    "web.battery.invalid": "Inserisci un valore tra 2,50 e 4,50 V.",
+    "web.battery.confirm": "Azzerare la calibrazione?",
+    "web.battery.cleared": "Calibrazione azzerata.",
+    "web.battery.saved": "Calibrazione salvata.",
+    "web.battery.unavailable": "Nessuna misura valida.",
+    "web.battery.range": "Scostamento eccessivo. Controlla il profilo.",
+    "web.battery.failed": "Operazione non riuscita. Riprova."
   }
 }

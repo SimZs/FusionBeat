@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 
 #include "esp_err.h"
@@ -24,18 +25,26 @@ class BatteryMonitor final {
 public:
     esp_err_t begin();
     void sampleIfDue(int64_t now_us);
-    BatteryReading reading() const { return reading_; }
+    BatteryReading reading() const;
+#if FUSIONBEAT_HAS_BATTERY
+    // Settings requests are serialized on the HTTP task. Only the main task samples.
+    uint32_t gainPpm() const { return gain_ppm_.load(); }
+    esp_err_t setCalibration(unsigned reference_mv, bool reset);
+#endif
 
 private:
 #if FUSIONBEAT_HAS_BATTERY
-    bool sample();
+    void sample();
+    uint32_t freshBaseMv() const;
+    std::atomic<uint32_t> base_mv_{0};
+    std::atomic<uint32_t> gain_ppm_{1000000};
+    std::atomic<uint32_t> sampled_ms_{0};
     adc_oneshot_unit_handle_t unit_ = nullptr;
     adc_cali_handle_t calibration_ = nullptr;
     adc_channel_t channel_ = ADC_CHANNEL_0;
     int64_t next_sample_us_ = 0;
     bool initialized_ = false;
 #endif
-    BatteryReading reading_{};
 };
 
 } // namespace hal

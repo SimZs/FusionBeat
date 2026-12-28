@@ -658,6 +658,21 @@
     "web.display.clock_style": "Стиль годинника заставки",
     "web.display.classic": "Класичний",
     "web.display.digital": "Семисегментний",
-    "web.display.flip": "Перекидний"
+    "web.display.flip": "Перекидний",
+    "web.battery.title": "Калібрування акумулятора",
+    "web.battery.guide": "Виміряйте напругу елемента мультиметром під час роботи радіо. Дочекайтеся стабільних показань.",
+    "web.battery.reading": "Показання радіо",
+    "web.battery.gain": "Коефіцієнт корекції",
+    "web.battery.reference": "Показання мультиметра (В)",
+    "web.battery.refresh": "Оновити показання",
+    "web.battery.apply": "Калібрувати",
+    "web.battery.reset": "Скинути калібрування",
+    "web.battery.invalid": "Введіть значення від 2,50 до 4,50 В.",
+    "web.battery.confirm": "Скинути калібрування?",
+    "web.battery.cleared": "Калібрування скинуто.",
+    "web.battery.saved": "Калібрування збережено.",
+    "web.battery.unavailable": "Немає достовірних показань.",
+    "web.battery.range": "Завелике відхилення. Перевірте профіль.",
+    "web.battery.failed": "Операція не вдалася. Спробуйте ще раз."
   }
 }

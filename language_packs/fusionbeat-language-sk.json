@@ -658,6 +658,21 @@
     "web.display.clock_style": "Štýl hodín šetriča obrazovky",
     "web.display.classic": "Klasické",
     "web.display.digital": "Sedemsegmentové",
-    "web.display.flip": "Preklápacie"
+    "web.display.flip": "Preklápacie",
+    "web.battery.title": "Kalibrácia batérie",
+    "web.battery.guide": "Pri zapnutom rádiu odmerajte napätie článku multimetrom. Počkajte, kým sa hodnota ustáli.",
+    "web.battery.reading": "Hodnota z rádia",
+    "web.battery.gain": "Korekčný faktor",
+    "web.battery.reference": "Hodnota z multimetra (V)",
+    "web.battery.refresh": "Obnoviť meranie",
+    "web.battery.apply": "Kalibrovať",
+    "web.battery.reset": "Zrušiť kalibráciu",
+    "web.battery.invalid": "Zadajte hodnotu od 2,50 do 4,50 V.",
+    "web.battery.confirm": "Zrušiť kalibráciu?",
+    "web.battery.cleared": "Kalibrácia zrušená.",
+    "web.battery.saved": "Kalibrácia uložená.",
+    "web.battery.unavailable": "Žiadne platné meranie.",
+    "web.battery.range": "Príliš veľká odchýlka. Skontrolujte profil.",
+    "web.battery.failed": "Operácia zlyhala. Skúste to znova."
   }
 }

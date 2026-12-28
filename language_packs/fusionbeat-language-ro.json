@@ -658,6 +658,21 @@
     "web.display.clock_style": "Stilul ceasului în repaus",
     "web.display.classic": "Clasic",
     "web.display.digital": "Cu șapte segmente",
-    "web.display.flip": "Cu clapete"
+    "web.display.flip": "Cu clapete",
+    "web.battery.title": "Calibrarea bateriei",
+    "web.battery.guide": "Măsoară tensiunea celulei cu un multimetru în timp ce radioul funcționează. Așteaptă stabilizarea valorii.",
+    "web.battery.reading": "Valoarea măsurată de radio",
+    "web.battery.gain": "Factor de corecție",
+    "web.battery.reference": "Valoarea indicată de multimetru (V)",
+    "web.battery.refresh": "Actualizează măsurarea",
+    "web.battery.apply": "Calibrează",
+    "web.battery.reset": "Șterge calibrarea",
+    "web.battery.invalid": "Introdu o valoare între 2,50 și 4,50 V.",
+    "web.battery.confirm": "Ștergi calibrarea?",
+    "web.battery.cleared": "Calibrare ștearsă.",
+    "web.battery.saved": "Calibrare salvată.",
+    "web.battery.unavailable": "Nicio măsurare validă.",
+    "web.battery.range": "Diferență prea mare. Verifică profilul.",
+    "web.battery.failed": "Operațiunea a eșuat. Încearcă din nou."
   }
 }

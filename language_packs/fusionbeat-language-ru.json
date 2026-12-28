@@ -658,6 +658,21 @@
     "web.display.clock_style": "Стиль часов заставки",
     "web.display.classic": "Классические",
     "web.display.digital": "Семисегментные",
-    "web.display.flip": "Перекидные"
+    "web.display.flip": "Перекидные",
+    "web.battery.title": "Калибровка аккумулятора",
+    "web.battery.guide": "Измерьте напряжение ячейки мультиметром при работающем радио. Дождитесь стабильных показаний.",
+    "web.battery.reading": "Показания радио",
+    "web.battery.gain": "Коэффициент коррекции",
+    "web.battery.reference": "Показания мультиметра (В)",
+    "web.battery.refresh": "Обновить показания",
+    "web.battery.apply": "Калибровать",
+    "web.battery.reset": "Сбросить калибровку",
+    "web.battery.invalid": "Введите значение от 2,50 до 4,50 В.",
+    "web.battery.confirm": "Сбросить калибровку?",
+    "web.battery.cleared": "Калибровка сброшена.",
+    "web.battery.saved": "Калибровка сохранена.",
+    "web.battery.unavailable": "Нет достоверных показаний.",
+    "web.battery.range": "Слишком большое отклонение. Проверьте профиль.",
+    "web.battery.failed": "Операция не удалась. Повторите попытку."
   }
 }

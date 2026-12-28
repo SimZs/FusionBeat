@@ -1,5 +1,6 @@
 #include "app/clock_regions.h"
 #include "net/playlist_web.h"
+#include "hal/battery_monitor.h"
 #include "media/album_artwork.h"
 
 #include <cstdio>
@@ -1187,7 +1188,7 @@ esp_err_t PlaylistWeb::readSettings(httpd_req_t* request) {
     const int display_json_length = std::snprintf(
         display_json, sizeof(display_json),
         "{\"brightness\":%u,\"dimBrightness\":%u,\"currentBrightness\":%u,\"dimTimeout\":%u,\"screensaverTimeout\":%u,\"screensaverIdleOnly\":%s,\"screensaverMove\":%s,\"screensaverFont\":%u,\"rotation180\":%s,\"inverted\":%s},"
-        "\"touchCalibration\":{\"available\":%s,\"stored\":%s,\"active\":%s,\"phase\":\"%s\",\"step\":%u,\"total\":%u,\"maximumError\":%.1f},"
+        "\"batteryAdc\":%s,\"touchCalibration\":{\"available\":%s,\"stored\":%s,\"active\":%s,\"phase\":\"%s\",\"step\":%u,\"total\":%u,\"maximumError\":%.1f},"
         "\"equalizer\":{\"preset\":%u,\"bands\":[%d,%d,%d,%d,%d],"
         "\"customBands\":[%d,%d,%d,%d,%d]},\"ledStrip\":",
         static_cast<unsigned>(settings.display_brightness_percent),
@@ -1200,6 +1201,7 @@ esp_err_t PlaylistWeb::readSettings(httpd_req_t* request) {
         static_cast<unsigned>(settings.screensaver_font),
         settings.display_rotation_180 ? "true" : "false",
         settings.display_inverted ? "true" : "false",
+        FUSIONBEAT_HAS_BATTERY ? "true" : "false",
         touch_calibration.available ? "true" : "false",
         touch_calibration.stored ? "true" : "false",
         touch_calibration.active ? "true" : "false",
@@ -1458,6 +1460,35 @@ esp_err_t PlaylistWeb::writeMqtt(httpd_req_t* request) {
     return httpd_resp_sendstr(request, "MQTT settings saved");
 }
 
+#if FUSIONBEAT_HAS_BATTERY
+static esp_err_t batterySettings(httpd_req_t* request, hal::BatteryMonitor& battery,
+                                 const char* value) {
+    if (std::strcmp(value, "read") != 0) {
+        const bool reset = std::strcmp(value, "reset") == 0;
+        unsigned mv = 0;
+        if (!reset) {
+            if (std::strlen(value) != 4 || std::strspn(value, "0123456789") != 4)
+                return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid millivolts");
+            mv = static_cast<unsigned>(std::strtoul(value, nullptr, 10));
+        }
+        const auto result = battery.setCalibration(mv, reset);
+        if (result == ESP_ERR_INVALID_STATE)
+            return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "No fresh ADC sample");
+        if (result == ESP_ERR_INVALID_ARG)
+            return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Invalid calibration");
+        if (result != ESP_OK)
+            return httpd_resp_send_err(request, HTTPD_500_INTERNAL_SERVER_ERROR, "Calibration not saved");
+    }
+    const auto reading = battery.reading();
+    char json[96];
+    std::snprintf(json, sizeof(json), "{\"mv\":%u,\"gain\":%lu}",
+                  static_cast<unsigned>(reading.voltage_mv),
+                  static_cast<unsigned long>(battery.gainPpm()));
+    httpd_resp_set_type(request, "application/json");
+    return httpd_resp_sendstr(request, json);
+}
+#endif
+
 esp_err_t PlaylistWeb::writeSettings(httpd_req_t* request) {
     auto* self = static_cast<PlaylistWeb*>(request->user_ctx);
     char marker[4]{};
@@ -1502,6 +1533,13 @@ esp_err_t PlaylistWeb::writeSettings(httpd_req_t* request) {
     constexpr char equalizer_prefix[] = "equalizer=";
     const char* language_code = std::strncmp(body, language_prefix,
         sizeof(language_prefix) - 1) == 0 ? body + sizeof(language_prefix) - 1 : body;
+    if (std::strncmp(body, "battery=", 8) == 0) {
+#if FUSIONBEAT_HAS_BATTERY
+        return batterySettings(request, self->battery_, body + 8);
+#else
+        return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Battery ADC disabled");
+#endif
+    }
     if (std::strcmp(body, "restart=1") == 0) {
         if (self->firmware_update_active_.load(std::memory_order_acquire) ||
             self->language_install_active_.load(std::memory_order_acquire)) {

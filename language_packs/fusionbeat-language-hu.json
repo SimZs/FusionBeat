@@ -658,6 +658,21 @@
     "web.display.clock_style": "Képernyővédő órastílusa",
     "web.display.classic": "Klasszikus",
     "web.display.digital": "Hétszegmenses",
-    "web.display.flip": "Lapozós"
+    "web.display.flip": "Lapozós",
+    "web.battery.title": "Akkumulátor kalibrálása",
+    "web.battery.guide": "Működés közben mérd meg a cellafeszültséget multiméterrel. Várj stabil értékre.",
+    "web.battery.reading": "A rádió mérése",
+    "web.battery.gain": "Korrekciós szorzó",
+    "web.battery.reference": "Multiméterrel mért feszültség (V)",
+    "web.battery.refresh": "Mérés frissítése",
+    "web.battery.apply": "Kalibrálás",
+    "web.battery.reset": "Kalibráció törlése",
+    "web.battery.invalid": "Adj meg 2,50 és 4,50 V közötti értéket.",
+    "web.battery.confirm": "Törlöd a kalibrációt?",
+    "web.battery.cleared": "Kalibráció törölve.",
+    "web.battery.saved": "Kalibráció mentve.",
+    "web.battery.unavailable": "Nincs érvényes mérés.",
+    "web.battery.range": "Túl nagy eltérés. Ellenőrizd a profilt.",
+    "web.battery.failed": "Sikertelen művelet. Próbáld újra."
   }
 }

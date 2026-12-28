@@ -658,6 +658,21 @@
     "web.display.clock_style": "Styl zegara wygaszacza",
     "web.display.classic": "Klasyczny",
     "web.display.digital": "Siedmiosegmentowy",
-    "web.display.flip": "Klapkowy"
+    "web.display.flip": "Klapkowy",
+    "web.battery.title": "Kalibracja akumulatora",
+    "web.battery.guide": "Zmierz napięcie ogniwa multimetrem podczas pracy radia. Poczekaj na stabilny odczyt.",
+    "web.battery.reading": "Odczyt radia",
+    "web.battery.gain": "Współczynnik korekcji",
+    "web.battery.reference": "Odczyt multimetru (V)",
+    "web.battery.refresh": "Odśwież pomiar",
+    "web.battery.apply": "Kalibruj",
+    "web.battery.reset": "Usuń kalibrację",
+    "web.battery.invalid": "Wprowadź wartość od 2,50 do 4,50 V.",
+    "web.battery.confirm": "Usunąć kalibrację?",
+    "web.battery.cleared": "Usunięto kalibrację.",
+    "web.battery.saved": "Zapisano kalibrację.",
+    "web.battery.unavailable": "Brak prawidłowego pomiaru.",
+    "web.battery.range": "Zbyt duża różnica. Sprawdź profil.",
+    "web.battery.failed": "Operacja nie powiodła się. Spróbuj ponownie."
   }
 }

@@ -658,6 +658,21 @@
     "web.display.clock_style": "Style de l’horloge de veille",
     "web.display.classic": "Classique",
     "web.display.digital": "Sept segments",
-    "web.display.flip": "À volets"
+    "web.display.flip": "À volets",
+    "web.battery.title": "Étalonnage de la batterie",
+    "web.battery.guide": "Mesurez la tension de la cellule avec un multimètre pendant que la radio fonctionne. Attendez que la mesure se stabilise.",
+    "web.battery.reading": "Mesure de la radio",
+    "web.battery.gain": "Facteur de correction",
+    "web.battery.reference": "Mesure du multimètre (V)",
+    "web.battery.refresh": "Actualiser la mesure",
+    "web.battery.apply": "Étalonner",
+    "web.battery.reset": "Réinitialiser l’étalonnage",
+    "web.battery.invalid": "Saisissez une valeur entre 2,50 et 4,50 V.",
+    "web.battery.confirm": "Réinitialiser l’étalonnage ?",
+    "web.battery.cleared": "Étalonnage réinitialisé.",
+    "web.battery.saved": "Étalonnage enregistré.",
+    "web.battery.unavailable": "Aucune mesure valide.",
+    "web.battery.range": "Écart trop grand. Vérifiez le profil.",
+    "web.battery.failed": "Échec de l’opération. Réessayez."
   }
 }

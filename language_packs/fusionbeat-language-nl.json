@@ -658,6 +658,21 @@
     "web.display.clock_style": "Klokstijl van de schermbeveiliging",
     "web.display.classic": "Klassiek",
     "web.display.digital": "Zevensegmenten",
-    "web.display.flip": "Klapscherm"
+    "web.display.flip": "Klapscherm",
+    "web.battery.title": "Accukalibratie",
+    "web.battery.guide": "Meet de celspanning met een multimeter terwijl de radio aan staat. Wacht tot de waarde stabiel is.",
+    "web.battery.reading": "Meting van de radio",
+    "web.battery.gain": "Correctiefactor",
+    "web.battery.reference": "Multimeterwaarde (V)",
+    "web.battery.refresh": "Meting vernieuwen",
+    "web.battery.apply": "Kalibreren",
+    "web.battery.reset": "Kalibratie wissen",
+    "web.battery.invalid": "Voer een waarde tussen 2,50 en 4,50 V in.",
+    "web.battery.confirm": "Kalibratie wissen?",
+    "web.battery.cleared": "Kalibratie gewist.",
+    "web.battery.saved": "Kalibratie opgeslagen.",
+    "web.battery.unavailable": "Geen geldige meting.",
+    "web.battery.range": "Afwijking te groot. Controleer het profiel.",
+    "web.battery.failed": "Bewerking mislukt. Probeer het opnieuw."
   }
 }
