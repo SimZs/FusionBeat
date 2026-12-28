@@ -10189,13 +10189,15 @@ void build_settings_menu_overlay() {
     }
 
     settings_restart = lv_button_create(card);
-    lv_obj_set_size(settings_restart, kSmallLandscape ? 112 : 144, kSmallLandscape ? 32 : 38);
+    lv_obj_set_size(settings_restart, kSmallLandscape ? 160 : 180, kSmallLandscape ? 32 : 38);
     lv_obj_align(settings_restart, LV_ALIGN_BOTTOM_MID, 0, -2);
     themed_background(settings_restart, ColorRole::Primary);
     lv_obj_set_style_border_width(settings_restart, 0, 0);
     lv_obj_set_style_radius(settings_restart, 6, 0);
     lv_obj_set_style_pad_all(settings_restart, 0, 0);
-    lv_obj_center(make_label(settings_restart, "RESTART", ColorRole::OnPrimary));
+    auto* restart_label = make_translated_label(settings_restart, app::TextId::AboutRestart, ColorRole::OnPrimary);
+    lv_obj_set_style_text_font(restart_label, &fusionbeat_font_latin_16, 0);
+    lv_obj_center(restart_label);
     lv_obj_add_event_cb(settings_restart, [](lv_event_t*) {
         app::post_command({app::CommandKind::Restart});
     }, LV_EVENT_CLICKED, nullptr);

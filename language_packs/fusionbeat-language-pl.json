@@ -698,6 +698,7 @@
     "web.remote.left": "W lewo",
     "web.remote.right": "W prawo",
     "web.remote.home": "Ekran główny",
+    "about.restart": "Uruchom ponownie",
     "web.shot.save": "Zapisz zrzut ekranu",
     "web.shot.retry": "Zrzut niedostępny. Spróbuj ponownie później.",
     "web.device.active": "AKTYWNY",

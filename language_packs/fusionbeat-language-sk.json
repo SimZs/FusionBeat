@@ -698,6 +698,7 @@
     "web.remote.left": "Doľava",
     "web.remote.right": "Doprava",
     "web.remote.home": "Domov",
+    "about.restart": "Reštartovať",
     "web.shot.save": "Uložiť snímku obrazovky",
     "web.shot.retry": "Snímka nie je dostupná. Skúste to neskôr.",
     "web.device.active": "AKTÍVNE",

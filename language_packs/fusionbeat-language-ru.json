@@ -698,6 +698,7 @@
     "web.remote.left": "Влево",
     "web.remote.right": "Вправо",
     "web.remote.home": "Главный экран",
+    "about.restart": "Перезапуск",
     "web.shot.save": "Сохранить снимок экрана",
     "web.shot.retry": "Снимок недоступен. Повторите попытку позже.",
     "web.device.active": "АКТИВНО",

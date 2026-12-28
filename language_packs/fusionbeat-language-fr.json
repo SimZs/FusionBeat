@@ -698,6 +698,7 @@
     "web.remote.left": "Gauche",
     "web.remote.right": "Droite",
     "web.remote.home": "Accueil",
+    "about.restart": "Redémarrer",
     "web.shot.save": "Enregistrer la capture d’écran",
     "web.shot.retry": "Capture indisponible. Réessayez plus tard.",
     "web.device.active": "ACTIF",

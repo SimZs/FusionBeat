@@ -698,6 +698,7 @@
     "web.remote.left": "Sinistra",
     "web.remote.right": "Destra",
     "web.remote.home": "Home",
+    "about.restart": "Riavvia",
     "web.shot.save": "Salva schermata",
     "web.shot.retry": "Schermata non disponibile. Riprova più tardi.",
     "web.device.active": "ATTIVO",

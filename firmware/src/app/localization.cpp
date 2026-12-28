@@ -441,6 +441,9 @@ bool LocalizationRegistry::loadDocument(const char* json, size_t length, Entry& 
         clearEntry(entry);
         return false;
     }
+    // Older Hungarian packs can use the built-in Hungarian labels for new controls.
+    const auto fallback = std::strcmp(entry.info.code, "hu") == 0
+        ? BuiltinLanguage::Hungarian : BuiltinLanguage::English;
     char* cursor = entry.storage;
     for (size_t i = 0; i < kTextCount; ++i) {
         if (workspace->custom[i]) {
@@ -449,7 +452,7 @@ bool LocalizationRegistry::loadDocument(const char* json, size_t length, Entry& 
             entry.translations[i] = cursor;
             cursor += bytes;
         } else {
-            entry.translations[i] = builtinText(BuiltinLanguage::English,
+            entry.translations[i] = builtinText(fallback,
                                                  static_cast<TextId>(i));
         }
     }

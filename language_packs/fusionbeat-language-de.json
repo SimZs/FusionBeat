@@ -698,6 +698,7 @@
     "web.remote.left": "Links",
     "web.remote.right": "Rechts",
     "web.remote.home": "Startseite",
+    "about.restart": "Neustart",
     "web.shot.save": "Screenshot speichern",
     "web.shot.retry": "Screenshot nicht verfügbar. Bitte später erneut versuchen.",
     "web.device.active": "AKTIV",
