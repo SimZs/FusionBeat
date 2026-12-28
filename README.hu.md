@@ -81,6 +81,19 @@ Ha az adásból hiányzik a dalcím, vagy mindig ugyanaz a szám látszik, a Web
 | [language_packs](language_packs/) és [namedays](namedays/README.hu.md) | Választható nyelvek és névnaptárak |
 | [HA](HA/README.md) | Home Assistant-integráció |
 
+### Wi-Fi-hálózatok importálása
+
+A yoRadio `wifi.csv` fájlját telepítés előtt a **Setup WiFi → Import wifi.csv…** gombbal olvashatod be. Ha már használod a rádiót, a WebUI **Beállítások → Hálózat** részében vagy a rádió saját Wi-Fi-hálózatán megnyíló beállítóoldalon is importálhatsz. A webes import csak új hálózatokat vesz fel, a mentett jelszavakat érintetlenül hagyja. [Fájlformátum és mentés](docs/INSTALL.hu.md#wificsv)
+
+### Képernyővédő
+
+A **Beállítások → Kijelző** menüben válassz időtartamot. A **(szünetben)** jelölésű lehetőségeknél az időzítés a lejátszás leállításakor vagy szüneteltetésekor indul. Amikor újra elindítod a zenét, visszatér a lejátszó. A fényerő csökkentésének külön időzítője van.
+
+A WebUI **Beállítások → Kijelző és felület** részében ugyanezt a **Csak leállításkor vagy szünetben** kapcsolóval állíthatod be. Két további lehetőség csak a WebUI-ban érhető el.
+
+- **Képernyővédő órastílusa** – Klasszikus, Hétszegmenses vagy Lapozós. A Lapozós a régi repülőtéri kijelzők osztott számlapjait idézi.
+- **Óra mozgatása** – alapból be van kapcsolva. Ha kikapcsolod, az óra középen marad. OLED-kijelzőn a beégés kockázatának csökkentésére érdemes bekapcsolva hagyni.
+
 ### Időzóna kiválasztása
 
 A rádió kijelzőjén a **Beállítások → Időzóna** menüben, a WebUI-ban a **Beállítások → Óra és időzóna** résznél válassz először kontinenst, majd várost. Ha a településed nincs a listán, válassz olyan várost, ahol az óraátállítás szabályai is megegyeznek a helyiekkel.
@@ -103,11 +116,13 @@ Bármelyik módot kiválaszthatod kézzel is. A rádió azonnal átváltja a má
 
 ## Változásnapló
 
-A legújabb változás csak a Windows-telepítőt érinti. A rádió firmware-ét emiatt nem kell frissíteni.
+Az új képernyővédőhöz és a webes Wi-Fi-importhoz frissítsd a firmware-t. OTA-frissítés után a magyar vagy más másodlagos nyelv új felirataihoz töltsd fel a megfelelő [nyelvi fájlt](language_packs/) is a WebUI-ban. Az angol be van építve.
 
 | Dátum | Verzió vagy forrásazonosító | Változás |
 |---|---|---|
-| 2026-12-27 | **Installer 0.4.3** | Javítja a PlatformIO útvonalkezelését, ha a munkamappa neve `-L` karakterpárt tartalmaz (például `C:\FB-Luc`). Az érintett fájlról biztonsági mentést készít. A korábbi kézi javítást megtartja. |
+| 2026-12-28 | **[261228-screensaver-wifi](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Három órastílus, kikapcsolható óramozgás és csak szünetben vagy leállításkor induló képernyővédő. A WebUI és az első indítás beállítóoldala is fogadja a `wifi.csv` fájlt. Mind a 11 nyelvi csomag frissült. |
+| 2026-12-28 | **[Installer 0.5.0](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | yoRadio Wi-Fi-import, a JC3248W535EN profilban alapból kikapcsolt akkumulátormérés a GPIO5-ön, azonnali figyelmeztetés a bekapcsológombbal való ütközésre. |
+| 2026-12-27 | Installer 0.4.3 | Javítja a PlatformIO útvonalkezelését, ha a munkamappa neve `-L` karakterpárt tartalmaz (például `C:\FB-Luc`). Az érintett fájlról biztonsági mentést készít. A korábbi kézi javítást megtartja. |
 | 2026-12-27 | Installer 0.4.2 | Szóközös Windows-felhasználónévnél automatikusan rövid munkamappát választ. Javítottuk a zárolási hibát a közvetlenül a meghajtó gyökerében létrehozott munkamappáknál is. |
 | 2026-12-27 | [261227-time-zones](https://github.com/SimZs/FusionBeat/commit/cc965f4) | Kontinens és város szerinti időzóna-választás UTC-eltolással a kijelzőn és a WebUI-ban. Frissült mind a 11 nyelvi csomag. |
 | 2026-12-27 | [261227-led-strip](https://github.com/SimZs/FusionBeat/commit/4088a38) | Új Lüktető hullám effekt, a zenét pontosabban követő LED-szalag és külön fényjelzés szünetben és puffereléskor. |

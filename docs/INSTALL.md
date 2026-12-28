@@ -14,6 +14,15 @@
 
 **Spaces in your Windows username.** Installer 0.4.2 automatically selects a short workspace without spaces in this case. Open **Tools → Storage management…** to see its location. Completed packages go into the `builds` folder there. The previous workspace stays in place. The first build may need extra disk space and an internet connection.
 
+## wifi.csv
+
+Save the file as UTF-8 with no header. Put one network on each line and separate the network name from the password with a **tab**. Leave the password blank for an open network. The radio can store up to eight networks in total.
+
+- **Over USB**, choose **Setup WiFi → Import wifi.csv…**. Review the list and click **Apply**. The installer keeps the list until you close it. Uploading can update passwords for the listed networks. Turn off **Full erase** to keep your other saved networks.
+- **In a browser**, choose **Import wifi.csv** under **Settings → Network** in the WebUI or on the first-boot setup page. Review the names of the new networks before confirming. The radio skips saved networks even if the file contains a different password.
+
+Only import over a trusted network because the browser sends passwords over HTTP. Keep your personal `wifi.csv` file private.
+
 ## Storage management
 
 Starting with **FusionBeat Installer 0.4.1**, open **Tools → Storage management…** to see how much space firmware packages and build caches use and how much you can free up (**Reclaimable**).
@@ -69,6 +78,8 @@ Under **Panel buttons**, select the wiring for each button. Choose `off` to disa
 From the main screen, the second encoder opens the playlist. Turn it to browse and press it to select a station or track. Playback continues while you browse.
 
 ## Battery measurement and charge indicators
+
+The **Guition JC3248W535EN (3.5″)** reference profile has battery measurement disabled by default. Its preset ADC pin is GPIO5, which the power button uses by default. Before enabling measurement, disable the button in the profile or rewire it to a free GPIO and update the pin assignment. The installer shows a warning in both sections if the pins conflict. If you load an older saved profile, also check **ADC GPIO**.
 
 To display the radio’s battery level, turn on **Enabled** under **Battery measurement**. Feed the battery voltage to the ESP32-S3 analog input through a resistor divider.
 

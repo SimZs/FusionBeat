@@ -81,6 +81,19 @@ If a stream shows no track title or keeps displaying the same song, enter a MyOn
 | [language_packs](language_packs/) and [namedays](namedays/README.md) | Optional languages and name-day calendars |
 | [HA](HA/README.md) | Home Assistant integration |
 
+### Importing Wi-Fi networks
+
+Before installation, use **Setup WiFi → Import wifi.csv…** to load a yoRadio `wifi.csv` file. On an existing radio, import it under **Settings → Network** in the WebUI or from the first-boot setup page. Web import adds new networks and leaves saved passwords unchanged. [File format and saving networks](docs/INSTALL.md#wificsv)
+
+### Screensaver
+
+Choose a timeout under **Settings → Display**. Options marked **(idle only)** start the timer when you stop or pause playback. The player returns as soon as playback resumes. Backlight dimming has its own timer.
+
+In the WebUI, go to **Settings → Display and interface** and select **Only when stopped or paused** for the same behavior. Two more controls are available exclusively in the WebUI.
+
+- **Screensaver clock style** – choose Classic, Seven-segment or Split-flap. Split-flap uses the divided digits of a traditional airport departure board.
+- **Move the clock** – enabled by default. Turn it off to keep the clock centered. On OLED displays, we recommend keeping it on to reduce the risk of burn-in.
+
 ### Selecting a time zone
 
 Open **Settings → Time zone** on the radio or **Settings → Clock and time zone** in the WebUI. Select a continent, then a city. If your town is missing, choose a city that shares your time zone and daylight saving rules.
@@ -103,11 +116,13 @@ You can also choose any of the three systems manually. The radio immediately con
 
 ## Changelog
 
-The latest change affects only the Windows installer. You do not need to update the radio for this fix.
+Update the firmware to get the new screensaver controls and web-based Wi-Fi import. After an OTA update, upload the matching [language file](language_packs/) in the WebUI to see the new labels in your second language. English is built in.
 
 | Date | Version or source ID | Change |
 |---|---|---|
-| 2026-12-27 | **Installer 0.4.3** | Fixes PlatformIO linker paths when a workspace name contains `-L` (for example, `C:\FB-Luc`). Backs up the affected file and preserves the earlier manual fix. |
+| 2026-12-28 | **[261228-screensaver-wifi](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Three clock styles, optional clock movement and an idle-only screensaver. Both the WebUI and the first-boot setup page accept `wifi.csv`. Updated all 11 language packs. |
+| 2026-12-28 | **[Installer 0.5.0](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Import yoRadio Wi-Fi networks. The JC3248W535EN profile now uses GPIO5 for battery measurement (off by default). The installer flags conflicts with the power button as you edit. |
+| 2026-12-27 | Installer 0.4.3 | Fixes PlatformIO linker paths when a workspace name contains `-L` (for example, `C:\FB-Luc`). Backs up the affected file and preserves the earlier manual fix. |
 | 2026-12-27 | Installer 0.4.2 | Automatically selects a short workspace if the Windows user path contains spaces. Fixes lock file permission errors for workspaces directly under a drive root. |
 | 2026-12-27 | [261227-time-zones](https://github.com/SimZs/FusionBeat/commit/cc965f4) | Select a continent and city and see the UTC offset on the display and in the WebUI. All 11 language packs updated. |
 | 2026-12-27 | [261227-led-strip](https://github.com/SimZs/FusionBeat/commit/4088a38) | New Pulse Wave effect, more responsive LED animations and distinct patterns for pause and buffering. |

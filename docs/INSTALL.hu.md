@@ -14,6 +14,15 @@
 
 **Szóköz a Windows-felhasználónévben.** A 0.4.2-es telepítő ilyen esetben automatikusan rövid, szóközmentes munkamappát választ. Az aktuális útvonalat a **Tools → Storage management…** ablakban találod. A kész csomagok ezen belül a `builds` mappába kerülnek. A régi munkamappa megmarad. Az első fordításnál szükség lehet további lemezterületre és internetkapcsolatra.
 
+## wifi.csv
+
+Mentsd a fájlt UTF-8 kódolással, fejléc nélkül. Soronként egy hálózatot adj meg. A hálózat nevét és a jelszót egy **tabulátor** válassza el. Nyílt hálózatnál hagyd üresen a jelszót. A rádió összesen nyolc hálózatot tud tárolni.
+
+- **USB-s telepítéskor** válaszd a **Setup WiFi → Import wifi.csv…** lehetőséget. Ellenőrizd a sorokat, majd kattints az **Apply** gombra. A lista a telepítő bezárásáig marad meg. Feltöltéskor a megadott hálózatok jelszava frissülhet. A többi hálózat megtartásához kapcsold ki a **Full erase** opciót.
+- **A böngészőben** válaszd a **wifi.csv importálása** gombot a WebUI **Beállítások → Hálózat** részében vagy az első indítás beállítóoldalán. Jóváhagyás előtt látod az új hálózatok nevét. A rádió kihagyja a már mentett hálózatokat akkor is, ha a fájlban más a jelszavuk.
+
+Csak megbízható hálózaton importálj, mert a böngésző HTTP-n küldi el a jelszavakat. A saját `wifi.csv` fájlodat ne oszd meg.
+
 ## Tárhelykezelés
 
 A telepítő **0.4.1-es verziójától** a **Tools → Storage management…** menüpontban láthatod, mennyi helyet foglalnak a kész firmware-csomagok és a fordítási gyorsítótárak, illetve mennyi helyet szabadíthatsz fel (**Reclaimable**).
@@ -69,6 +78,8 @@ A **Panel buttons** alatt minden gombhoz választhatsz bekötést. Az `off` kika
 A második enkóder a főképernyőről megnyitja a lejátszási listát. Tekerd a kívánt sorra, majd nyomd meg az állomás vagy zeneszám kiválasztásához. Böngészés közben az aktuális lejátszás folytatódik.
 
 ## Akkumulátormérés és töltöttségjelzés
+
+A **Guition JC3248W535EN (3,5″)** referenciaprofiljában az akkumulátormérés alapból ki van kapcsolva. A méréshez a GPIO5 van előre beállítva, amelyet alaphelyzetben a bekapcsológomb használ. A mérés engedélyezése előtt kapcsold ki a gombot a profilban, vagy kösd át egy szabad GPIO-ra, és módosítsd a kiosztást is. Az ütközést a telepítő mindkét résznél jelzi. Korábban mentett profilnál ellenőrizd az **ADC GPIO** értékét is.
 
 Ha a rádió saját akkumulátorának töltöttségét is szeretnéd látni, a telepítő **Battery measurement** részében kapcsold be az **Enabled** opciót. Az akkumulátor feszültségét ellenállásosztón keresztül vezesd az ESP32-S3 analóg bemenetére.
 
