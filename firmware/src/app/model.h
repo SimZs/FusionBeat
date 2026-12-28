@@ -275,6 +275,8 @@ struct UiEvent {
     bool bluetooth_rssi_available = false;
     bool bluetooth_battery_available = false;
     bool battery_available = false;
+    bool battery_charging = false;
+    bool battery_vbus_present = false;
     bool station_manager_active = false;
     bool firmware_update_active = false;
     bool language_install_active = false;

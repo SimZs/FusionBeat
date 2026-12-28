@@ -4,15 +4,50 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "hal/hardware_config.h"
+#if defined(FUSIONBEAT_POWER_BUTTON_EXPANDER_TCA9554)
+#include "hal/tca9554_expander.h"
+#endif
 
 namespace {
 constexpr char kTag[] = "power_button";
+#if FUSIONBEAT_HAS_POWER_BUTTON
+bool readPressed(bool& pressed) {
+#if defined(FUSIONBEAT_POWER_BUTTON_EXPANDER_TCA9554)
+    bool high = false;
+    if (hal::tca9554ReadPin(board::kPowerButtonExpanderPin, high) != ESP_OK) {
+        return false;
+    }
+    pressed = board::kPowerButtonActiveLow ? !high : high;
+    return true;
+#else
+    pressed = gpio_get_level(
+        static_cast<gpio_num_t>(board::kPowerButtonGpio)) ==
+        (board::kPowerButtonActiveLow ? 0 : 1);
+    return true;
+#endif
+}
+#endif
 }
 
 namespace hal {
 
 #if FUSIONBEAT_HAS_POWER_BUTTON
 esp_err_t PowerButton::begin() {
+#if defined(FUSIONBEAT_POWER_BUTTON_EXPANDER_TCA9554)
+    if (!tca9554Ready()) return ESP_ERR_INVALID_STATE;
+    bool pressed = false;
+    if (!readPressed(pressed)) return ESP_ERR_INVALID_RESPONSE;
+    raw_pressed_ = pressed;
+    stable_pressed_ = pressed;
+    armed_ = !stable_pressed_;
+    raw_changed_us_ = esp_timer_get_time();
+    initialized_ = true;
+    ESP_LOGI(kTag, "ready: TCA9554 EXIO%d active=%s%s",
+             board::kPowerButtonExpanderPin,
+             board::kPowerButtonActiveLow ? "LOW" : "HIGH",
+             armed_ ? "" : " (waiting for release)");
+    return ESP_OK;
+#else
     const gpio_config_t config = {
         .pin_bit_mask = UINT64_C(1) << board::kPowerButtonGpio,
         .mode = GPIO_MODE_INPUT,
@@ -38,14 +73,14 @@ esp_err_t PowerButton::begin() {
              board::kPowerButtonActiveLow ? "LOW" : "HIGH",
              armed_ ? "" : " (waiting for release)");
     return ESP_OK;
+#endif
 }
 
 bool PowerButton::pollPressed() {
     if (!initialized_) return false;
+    bool raw_pressed = false;
+    if (!readPressed(raw_pressed)) return false;
     const int64_t now = esp_timer_get_time();
-    const bool raw_pressed = gpio_get_level(
-        static_cast<gpio_num_t>(board::kPowerButtonGpio)) ==
-        (board::kPowerButtonActiveLow ? 0 : 1);
     if (raw_pressed != raw_pressed_) {
         raw_pressed_ = raw_pressed;
         raw_changed_us_ = now;

@@ -9,15 +9,19 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "hal/hardware_config.h"
+#include "hal/shared_spi_lock.h"
+#if defined(FUSIONBEAT_SD_SDMMC)
+#include "driver/sdmmc_host.h"
+#else
 #include "driver/sdspi_host.h"
+#endif
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
 #include "freertos/task.h"
-#include "hal/hardware_config.h"
-#include "hal/shared_spi_lock.h"
 
 #if FUSIONBEAT_HAS_SD
 
@@ -114,6 +118,58 @@ esp_err_t SdCard::tryMount() {
 esp_err_t SdCard::mountWithAttempts(unsigned attempts, bool log_failures) {
     if (mounted_) return ESP_OK;
     if (attempts == 0) return ESP_ERR_INVALID_ARG;
+#if defined(FUSIONBEAT_SD_SDMMC)
+    vTaskDelay(kCardPowerUpDelay);
+
+    sdmmc_host_t host = SDMMC_HOST_DEFAULT();
+    host.flags = SDMMC_HOST_FLAG_1BIT;
+    host.max_freq_khz = board::kSdSdmmcFreqKhz;
+
+    sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+    slot.width = 1;
+    slot.clk = static_cast<gpio_num_t>(board::kSdClk);
+    slot.cmd = static_cast<gpio_num_t>(board::kSdCmd);
+    slot.d0 = static_cast<gpio_num_t>(board::kSdD0);
+    slot.d1 = slot.d2 = slot.d3 = slot.d4 = slot.d5 = slot.d6 = slot.d7 = GPIO_NUM_NC;
+    slot.cd = SDMMC_SLOT_NO_CD;
+    slot.wp = SDMMC_SLOT_NO_WP;
+    slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+
+    esp_vfs_fat_mount_config_t mount_config{};
+    mount_config.format_if_mount_failed = false;
+    mount_config.max_files = 8;
+    mount_config.allocation_unit_size = 16 * 1024;
+
+    esp_err_t result = ESP_FAIL;
+    for (unsigned attempt = 1; attempt <= attempts; ++attempt) {
+        card_ = nullptr;
+        result = esp_vfs_fat_sdmmc_mount(
+            kMountPoint, &host, &slot, &mount_config, &card_);
+        if (result == ESP_OK) break;
+        if (log_failures) {
+            ESP_LOGW(kTag, "SDMMC mount attempt %u/%u failed (CLK=%d CMD=%d D0=%d %u kHz): %s",
+                     attempt, attempts, board::kSdClk, board::kSdCmd, board::kSdD0,
+                     static_cast<unsigned>(board::kSdSdmmcFreqKhz), esp_err_to_name(result));
+        }
+        if (result == ESP_ERR_NO_MEM || result == ESP_ERR_INVALID_ARG ||
+            attempt == attempts) {
+            break;
+        }
+        vTaskDelay(kMountRetryDelay);
+    }
+    if (result != ESP_OK) {
+        card_ = nullptr;
+        return result;
+    }
+
+    mounted_ = true;
+    const uint64_t bytes = static_cast<uint64_t>(card_->csd.capacity) *
+                           card_->csd.sector_size;
+    ESP_LOGI(kTag, "mounted %s, capacity=%llu MiB, SDMMC 1-bit=%u kHz",
+             card_->cid.name, static_cast<unsigned long long>(bytes / (1024 * 1024)),
+             static_cast<unsigned>(board::kSdSdmmcFreqKhz));
+    return ESP_OK;
+#else
     hal::SharedSpiLock protocol_lock;
     if (board::kStrictSharedSpiTransactions && !protocol_lock.locked()) {
         return ESP_ERR_TIMEOUT;
@@ -233,6 +289,7 @@ esp_err_t SdCard::mountWithAttempts(unsigned attempts, bool log_failures) {
              card_->cid.name, static_cast<unsigned long long>(bytes / (1024 * 1024)),
              board::kSdClockHz, board::kSdSharesLcdSpi);
     return ESP_OK;
+#endif
 }
 
 esp_err_t SdCard::probe() const {
@@ -277,12 +334,14 @@ void SdCard::unmount() {
         card_ = nullptr;
     }
     if (owns_spi_bus_) {
+#if defined(FUSIONBEAT_SD_SPI)
         const esp_err_t result = spi_bus_free(
             static_cast<spi_host_device_t>(board::kSdSpiHost));
         if (result != ESP_OK) {
             ESP_LOGW(kTag, "dedicated SPI bus free failed: %s",
                      esp_err_to_name(result));
         }
+#endif
         owns_spi_bus_ = false;
     }
 }

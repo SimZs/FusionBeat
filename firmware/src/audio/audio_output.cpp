@@ -13,7 +13,9 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
+#include "hal/es8311_codec.h"
 #include "hal/hardware_config.h"
+#include "hal/tca9554_expander.h"
 
 namespace {
 constexpr char kTag[] = "fusionbeat_audio";
@@ -106,11 +108,22 @@ int32_t volumeGainQ15(uint8_t percent) {
 
 #if FUSIONBEAT_HAS_AMPLIFIER_POWER
 void setAmplifierPower(bool enabled) {
+    const bool high = enabled == board::kAmplifierPowerActiveHigh;
+#if defined(FUSIONBEAT_AMPLIFIER_POWER_EXPANDER_TCA9554)
+    hal::tca9554SetPin(static_cast<uint8_t>(board::kPaCtrlExpanderPin), high);
+#else
     gpio_set_level(static_cast<gpio_num_t>(board::kAmplifierPowerGpio),
-                   enabled == board::kAmplifierPowerActiveHigh ? 1 : 0);
+                   high ? 1 : 0);
+#endif
 }
 
 esp_err_t configureAmplifierPower() {
+#if defined(FUSIONBEAT_AMPLIFIER_POWER_EXPANDER_TCA9554)
+    if (hal::tca9554Ready()) {
+        setAmplifierPower(false);
+    }
+    return ESP_OK;
+#else
     const gpio_config_t config = {
         .pin_bit_mask = UINT64_C(1) << board::kAmplifierPowerGpio,
         .mode = GPIO_MODE_OUTPUT,
@@ -121,6 +134,7 @@ esp_err_t configureAmplifierPower() {
     const esp_err_t result = gpio_config(&config);
     if (result == ESP_OK) setAmplifierPower(false);
     return result;
+#endif
 }
 #else
 void setAmplifierPower(bool) {}
@@ -129,11 +143,18 @@ esp_err_t configureAmplifierPower() { return ESP_OK; }
 
 constexpr i2s_std_clk_config_t dacClockConfig(uint32_t rate) {
     i2s_std_clk_config_t config = I2S_STD_CLK_DEFAULT_CONFIG(rate);
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+    // Match ES8311 coeff table: 256xFs up to 48 kHz, 128xFs for 64/88.2/96 kHz.
+    if (rate > 50000) {
+        config.mclk_multiple = I2S_MCLK_MULTIPLE_128;
+    }
+#else
     // CS4344 accepts 256 x Fs up to 50 kHz and again from 84 kHz.
     // In between, e.g. at 64 kHz, it locks to 128 x Fs instead.
     if (board::kDacMclk >= 0 && rate > 50000 && rate < 84000) {
         config.mclk_multiple = I2S_MCLK_MULTIPLE_128;
     }
+#endif
     return config;
 }
 
@@ -299,6 +320,15 @@ esp_err_t AudioOutput::begin() {
     };
     err = i2s_channel_init_std_mode(tx_, &std_cfg);
     if (err == ESP_OK) err = i2s_channel_enable(tx_);
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+    if (err == ESP_OK) {
+        const esp_err_t codec_err =
+            hal::beginEs8311(48000, board::kEs8311DacVolumeReg);
+        if (codec_err != ESP_OK) {
+            ESP_LOGW(kTag, "ES8311 init failed: %s", esp_err_to_name(codec_err));
+        }
+    }
+#endif
     if (err != ESP_OK) {
         i2s_del_channel(tx_);
         tx_ = nullptr;
@@ -311,6 +341,16 @@ esp_err_t AudioOutput::begin() {
         return ESP_ERR_NO_MEM;
     }
 #if FUSIONBEAT_HAS_AMPLIFIER_POWER
+#if defined(FUSIONBEAT_AMPLIFIER_POWER_EXPANDER_TCA9554)
+    ESP_LOGI(kTag,
+             "I2S DAC ready: 16-bit stereo, DATA=%d BCLK=%d LRCK=%d MCLK=%d "
+             "AMP_POWER=TCA9554:EXIO%d active=%s startup=%lums hold=%lums",
+             board::kDacData, board::kDacBclk, board::kDacLrck, board::kDacMclk,
+             board::kPaCtrlExpanderPin,
+             board::kAmplifierPowerActiveHigh ? "HIGH" : "LOW",
+             static_cast<unsigned long>(board::kAmplifierPowerStartupMs),
+             static_cast<unsigned long>(board::kAmplifierPowerHoldMs));
+#else
     ESP_LOGI(kTag,
              "I2S DAC ready: 16-bit stereo, DATA=%d BCLK=%d LRCK=%d MCLK=%d "
              "AMP_POWER=%d active=%s startup=%lums hold=%lums",
@@ -319,6 +359,7 @@ esp_err_t AudioOutput::begin() {
              board::kAmplifierPowerActiveHigh ? "HIGH" : "LOW",
              static_cast<unsigned long>(board::kAmplifierPowerStartupMs),
              static_cast<unsigned long>(board::kAmplifierPowerHoldMs));
+#endif
 #else
     ESP_LOGI(kTag,
              "I2S DAC ready: 16-bit stereo, DATA=%d BCLK=%d LRCK=%d MCLK=%d "
@@ -462,6 +503,10 @@ void AudioOutput::taskEntry(void* context) {
 }
 
 bool AudioOutput::reconfigureRate(uint32_t rate) {
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+    const bool was_muted = hal::es8311Muted();
+    hal::es8311SetMuted(true);
+#endif
     if (i2s_channel_disable(tx_) != ESP_OK) return false;
     const i2s_std_clk_config_t clock_cfg = dacClockConfig(rate);
     const esp_err_t err = i2s_channel_reconfig_std_clock(tx_, &clock_cfg);
@@ -470,6 +515,16 @@ bool AudioOutput::reconfigureRate(uint32_t rate) {
                  static_cast<unsigned long>(rate), esp_err_to_name(err));
         return false;
     }
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+    if (hal::es8311Ready()) {
+        const esp_err_t codec_err = hal::es8311SetSampleRate(rate);
+        if (codec_err != ESP_OK) {
+            ESP_LOGW(kTag, "ES8311 rate change to %lu failed: %s",
+                     static_cast<unsigned long>(rate), esp_err_to_name(codec_err));
+        }
+        if (!was_muted) hal::es8311SetMuted(false);
+    }
+#endif
     ESP_LOGI(kTag, "I2S sample rate: %lu Hz", static_cast<unsigned long>(rate));
     return true;
 }
@@ -518,14 +573,21 @@ void AudioOutput::run() {
         const int64_t now = esp_timer_get_time();
         amplifier_hold_until_us = now +
             static_cast<int64_t>(board::kAmplifierPowerHoldMs) * 1000;
-        if (amplifier_powered) return;
-        setAmplifierPower(true);
-        amplifier_powered = true;
-        ESP_LOGI(kTag, "amplifier power ON");
-        if constexpr (board::kAmplifierPowerStartupMs > 0) {
-            // No non-zero PCM is written during the power-stage settling time.
-            vTaskDelay(pdMS_TO_TICKS(board::kAmplifierPowerStartupMs));
+        if (!amplifier_powered) {
+            setAmplifierPower(true);
+            amplifier_powered = true;
+            ESP_LOGI(kTag, "amplifier power ON");
+            if constexpr (board::kAmplifierPowerStartupMs > 0) {
+                // No non-zero PCM is written during the power-stage settling time.
+                vTaskDelay(pdMS_TO_TICKS(board::kAmplifierPowerStartupMs));
+            }
         }
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+        const bool user_muted = muted_.load(std::memory_order_acquire);
+        if (!user_muted && hal::es8311Muted()) {
+            hal::es8311SetMuted(false);
+        }
+#endif
 #endif
     };
 
@@ -536,6 +598,10 @@ void AudioOutput::run() {
             amplifier_hold_until_us = now +
                 static_cast<int64_t>(board::kAmplifierPowerHoldMs) * 1000;
         } else if (amplifier_powered && now >= amplifier_hold_until_us) {
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+            // Mute DAC register 0x31 before disabling PA_CTRL to prevent turn-off pop.
+            hal::es8311SetMuted(true);
+#endif
             setAmplifierPower(false);
             amplifier_powered = false;
             ESP_LOGI(kTag, "amplifier power OFF");
@@ -674,6 +740,11 @@ void AudioOutput::run() {
         }
         const int32_t target_gain_q15 = muted_.load(std::memory_order_acquire)
             ? 0 : volumeGainQ15(volume_percent_.load(std::memory_order_acquire));
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+        if (target_gain_q15 > 0 && amplifier_powered && hal::es8311Muted()) {
+            hal::es8311SetMuted(false);
+        }
+#endif
         const int32_t ramp_frames = std::max<int32_t>(
             1, static_cast<int32_t>(sample_rate * kVolumeRampMs / 1000));
         const int32_t ramp_step = std::max<int32_t>(
@@ -693,6 +764,11 @@ void AudioOutput::run() {
                 static_cast<int32_t>(data[2 * frame + 1]) * master_gain_q15 /
                 kUnityGainQ15);
         }
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+        if (target_gain_q15 == 0 && master_gain_q15 == 0 && !hal::es8311Muted()) {
+            hal::es8311SetMuted(true);
+        }
+#endif
         if (PcmMirror* mirror = pcm_mirror_.load(std::memory_order_acquire)) {
             mirror->pushPcm(data, kFramesPerBlock, sample_rate);
             if (!mirror->localOutputEnabled()) {

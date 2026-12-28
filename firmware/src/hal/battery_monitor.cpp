@@ -5,7 +5,11 @@
 #include <cstdlib>
 
 #if FUSIONBEAT_HAS_BATTERY
+#if defined(FUSIONBEAT_BATTERY_ADC_GPIO)
 #include "esp_adc/adc_cali_scheme.h"
+#elif defined(FUSIONBEAT_BATTERY_AXP2101)
+#include "hal/axp2101_pmu.h"
+#endif
 #include "esp_log.h"
 #include "esp_timer.h"
 #endif
@@ -48,6 +52,20 @@ namespace hal {
 
 esp_err_t BatteryMonitor::begin() {
 #if !FUSIONBEAT_HAS_BATTERY
+    return ESP_OK;
+#elif defined(FUSIONBEAT_BATTERY_AXP2101)
+    if (!axp2101Ready()) {
+        ESP_LOGW(kTag, "AXP2101 PMU not ready");
+        return ESP_ERR_INVALID_STATE;
+    }
+    initialized_ = true;
+    sample();
+    next_sample_us_ = esp_timer_get_time() + kSampleIntervalUs;
+    ESP_LOGI(kTag,
+             "battery AXP2101 ready: valid=%d cell=%u mV %u%% charging=%d vbus=%d",
+             reading_.available, static_cast<unsigned>(reading_.voltage_mv),
+             static_cast<unsigned>(reading_.percent),
+             reading_.charging, reading_.vbus_present);
     return ESP_OK;
 #else
     adc_unit_t unit_id = ADC_UNIT_1;
@@ -115,6 +133,34 @@ void BatteryMonitor::sampleIfDue(int64_t now_us) {
 
 #if FUSIONBEAT_HAS_BATTERY
 bool BatteryMonitor::sample() {
+#if defined(FUSIONBEAT_BATTERY_AXP2101)
+    Axp2101Status status{};
+    if (axp2101ReadStatus(status) != ESP_OK) {
+        const bool changed = reading_.available || reading_.charging ||
+                             reading_.vbus_present;
+        reading_ = {};
+        return changed;
+    }
+    BatteryReading next{};
+    next.charging = status.charging;
+    next.vbus_present = status.vbus_present;
+    if (status.battery_connected && status.voltage_mv >= 2500 &&
+        status.voltage_mv <= 4500) {
+        next.available = true;
+        next.voltage_mv = status.voltage_mv;
+        next.percent = (status.percent >= 0 && status.percent <= 100)
+            ? static_cast<uint8_t>(status.percent)
+            : chargePercent(status.voltage_mv);
+    }
+    const bool changed = reading_.available != next.available ||
+        reading_.percent != next.percent ||
+        reading_.charging != next.charging ||
+        reading_.vbus_present != next.vbus_present ||
+        std::abs(static_cast<int>(reading_.voltage_mv) -
+                 static_cast<int>(next.voltage_mv)) >= 10;
+    reading_ = next;
+    return changed;
+#else
     std::array<int, 12> raw{};
     for (int& value : raw) {
         if (adc_oneshot_read(unit_, channel_, &value) != ESP_OK) {
@@ -161,7 +207,10 @@ bool BatteryMonitor::sample() {
     reading_.available = true;
     reading_.voltage_mv = filtered;
     reading_.percent = percent;
+    reading_.charging = false;
+    reading_.vbus_present = false;
     return changed;
+#endif
 }
 #endif
 

@@ -782,6 +782,8 @@ uint8_t shown_bluetooth_battery_percent = 0;
 bool shown_battery_available = false;
 uint8_t shown_battery_percent = 0;
 uint16_t shown_battery_voltage_mv = 0;
+bool shown_battery_charging = false;
+bool shown_battery_vbus_present = false;
 bool battery_showing_bluetooth = false;
 uint32_t battery_next_rotation_ms = 0;
 bool shown_bluetooth_settings_ready = false;
@@ -11140,8 +11142,6 @@ void wifi_back_cb(lv_event_t*) {
     lv_textarea_set_text(wifi_password_input, "");
 #if defined(FUSIONBEAT_DISPLAY_SSD1322)
     if (wifi_keyboard) lv_obj_set_hidden(wifi_keyboard, true);
-    if (wifi_password_input) {
-        lv_obj_set_pos(wifi_password_input, 1, 19);
         lv_obj_set_width(wifi_password_input, 252);
     }
 #endif
@@ -12274,25 +12274,34 @@ void render_header_battery(bool sources_changed) {
     if (reading_available) {
         std::snprintf(value, sizeof(value), "%u%%",
                       static_cast<unsigned>(percent));
+    } else if (!battery_showing_bluetooth && shown_battery_vbus_present) {
+        std::snprintf(value, sizeof(value), "USB");
     }
     lv_label_set_text(battery_percent_label, value);
 
     const char* symbol = LV_SYMBOL_BATTERY_EMPTY;
-    if (reading_available) {
+    if (!battery_showing_bluetooth && shown_battery_charging && reading_available) {
+        symbol = LV_SYMBOL_CHARGE;
+    } else if (!battery_showing_bluetooth && !reading_available &&
+               shown_battery_vbus_present) {
+        symbol = LV_SYMBOL_USB;
+    } else if (reading_available) {
         symbol = percent >= 88 ? LV_SYMBOL_BATTERY_FULL
                : percent >= 63 ? LV_SYMBOL_BATTERY_3
                : percent >= 38 ? LV_SYMBOL_BATTERY_2
                : percent >= 13 ? LV_SYMBOL_BATTERY_1
                                : LV_SYMBOL_BATTERY_EMPTY;
     }
+    const bool icon_active = reading_available ||
+        (!battery_showing_bluetooth && shown_battery_vbus_present);
     lv_label_set_text(battery_icon_label, symbol);
     lv_obj_set_style_opa(battery_icon_label,
-                         reading_available ? LV_OPA_COVER : LV_OPA_40, 0);
+                         icon_active ? LV_OPA_COVER : LV_OPA_40, 0);
     lv_obj_set_style_opa(battery_percent_label,
-                         reading_available ? LV_OPA_COVER : LV_OPA_40, 0);
+                         icon_active ? LV_OPA_COVER : LV_OPA_40, 0);
 
     if (!battery_details_label) return;
-    char detail[192]{};
+    char detail[256]{};
     size_t used = 0;
     if (board::kHasBattery) {
         if (local_valid) {
@@ -12307,10 +12316,20 @@ void render_header_battery(bool sources_changed) {
                 detail, sizeof(detail),
                 translated(app::TextId::BatteryLocalFormat),
                 percent_text, voltage_text));
+            if (shown_battery_charging && used < sizeof(detail)) {
+                used += static_cast<size_t>(std::snprintf(
+                    detail + used, sizeof(detail) - used, " · %s",
+                    translated(app::TextId::BatteryCharging)));
+            }
         } else {
             used = static_cast<size_t>(std::snprintf(
                 detail, sizeof(detail), "%s",
                 translated(app::TextId::BatteryLocalUnavailable)));
+        }
+        if (shown_battery_vbus_present && used < sizeof(detail)) {
+            used += static_cast<size_t>(std::snprintf(
+                detail + used, sizeof(detail) - used, "\n%s",
+                translated(app::TextId::BatteryVbusPresent)));
         }
     }
     if (bluetooth_valid && used < sizeof(detail)) {
@@ -13000,7 +13019,9 @@ void apply_event(const app::UiEvent& event) {
             shown_battery_available != event.battery_available;
         const bool battery_changed = battery_source_changed ||
             shown_battery_percent != event.battery_percent ||
-            shown_battery_voltage_mv != event.battery_voltage_mv;
+            shown_battery_voltage_mv != event.battery_voltage_mv ||
+            shown_battery_charging != event.battery_charging ||
+            shown_battery_vbus_present != event.battery_vbus_present;
         if (shown_pcm_percent != event.pcm_percent ||
             shown_wifi_connected != event.wifi_connected ||
             shown_wifi_rssi_dbm != event.wifi_rssi_dbm ||
@@ -13025,6 +13046,8 @@ void apply_event(const app::UiEvent& event) {
             shown_battery_available = event.battery_available;
             shown_battery_percent = event.battery_percent;
             shown_battery_voltage_mv = event.battery_voltage_mv;
+            shown_battery_charging = event.battery_charging;
+            shown_battery_vbus_present = event.battery_vbus_present;
             render_header_battery(battery_source_changed);
         }
         }

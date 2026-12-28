@@ -100,13 +100,17 @@
 #define FUSIONBEAT_HAS_IR 0
 #endif
 
-#if defined(FUSIONBEAT_AUDIO_PCM5102A)
+#if defined(FUSIONBEAT_AUDIO_PCM5102A) || defined(FUSIONBEAT_AUDIO_ES8311)
 #define FUSIONBEAT_HAS_AUDIO_OUTPUT 1
 #else
 #define FUSIONBEAT_HAS_AUDIO_OUTPUT 0
 #endif
 
-#if FUSIONBEAT_HAS_I2C_TOUCH || FUSIONBEAT_HAS_RTC || defined(FUSIONBEAT_GPIO_EXPANDER_MCP23017)
+#if FUSIONBEAT_HAS_I2C_TOUCH || FUSIONBEAT_HAS_RTC || \
+    defined(FUSIONBEAT_GPIO_EXPANDER_MCP23017) || \
+    defined(FUSIONBEAT_GPIO_EXPANDER_TCA9554) || \
+    defined(FUSIONBEAT_PMU_AXP2101) || \
+    defined(FUSIONBEAT_AUDIO_ES8311)
 #define FUSIONBEAT_HAS_I2C 1
 #else
 #define FUSIONBEAT_HAS_I2C 0
@@ -118,13 +122,24 @@
 #define FUSIONBEAT_HAS_BLUETOOTH 0
 #endif
 
-#if defined(FUSIONBEAT_SD_SPI) && !defined(FUSIONBEAT_SD_DISABLED)
+#if defined(FUSIONBEAT_SD_SPI) && defined(FUSIONBEAT_SD_SDMMC)
+#error "Select either FUSIONBEAT_SD_SPI or FUSIONBEAT_SD_SDMMC, not both"
+#endif
+
+#if (defined(FUSIONBEAT_SD_SPI) || defined(FUSIONBEAT_SD_SDMMC)) && !defined(FUSIONBEAT_SD_DISABLED)
 #define FUSIONBEAT_HAS_SD 1
 #else
 #define FUSIONBEAT_HAS_SD 0
 #endif
 
-#if defined(FUSIONBEAT_BATTERY_ADC_GPIO)
+#if defined(FUSIONBEAT_BATTERY_ADC_GPIO) && defined(FUSIONBEAT_BATTERY_AXP2101)
+#error "Select either FUSIONBEAT_BATTERY_ADC_GPIO or FUSIONBEAT_BATTERY_AXP2101, not both"
+#endif
+#if defined(FUSIONBEAT_BATTERY_AXP2101) && !defined(FUSIONBEAT_PMU_AXP2101)
+#error "FUSIONBEAT_BATTERY_AXP2101 requires FUSIONBEAT_PMU_AXP2101"
+#endif
+
+#if defined(FUSIONBEAT_BATTERY_ADC_GPIO) || defined(FUSIONBEAT_BATTERY_AXP2101)
 #define FUSIONBEAT_HAS_BATTERY 1
 #else
 #define FUSIONBEAT_HAS_BATTERY 0
@@ -136,19 +151,27 @@
 #define FUSIONBEAT_HAS_LED_STRIP 0
 #endif
 
-#if defined(FUSIONBEAT_POWER_BUTTON_GPIO)
+#if defined(FUSIONBEAT_POWER_BUTTON_GPIO) && defined(FUSIONBEAT_POWER_BUTTON_EXPANDER_TCA9554)
+#error "Select either direct GPIO or TCA9554 expander power button, not both"
+#endif
+#if defined(FUSIONBEAT_POWER_BUTTON_EXPANDER_TCA9554) && !defined(FUSIONBEAT_GPIO_EXPANDER_TCA9554)
+#error "Expander power button requires FUSIONBEAT_GPIO_EXPANDER_TCA9554"
+#endif
+
+#if defined(FUSIONBEAT_POWER_BUTTON_GPIO) || defined(FUSIONBEAT_POWER_BUTTON_EXPANDER_TCA9554)
 #define FUSIONBEAT_HAS_POWER_BUTTON 1
 #else
 #define FUSIONBEAT_HAS_POWER_BUTTON 0
 #endif
 
-#if defined(FUSIONBEAT_AMPLIFIER_POWER_GPIO)
+#if defined(FUSIONBEAT_AMPLIFIER_POWER_GPIO) || \
+    defined(FUSIONBEAT_AMPLIFIER_POWER_EXPANDER_TCA9554)
 #define FUSIONBEAT_HAS_AMPLIFIER_POWER 1
 #else
 #define FUSIONBEAT_HAS_AMPLIFIER_POWER 0
 #endif
 
-#if FUSIONBEAT_HAS_POWER_BUTTON || defined(FUSIONBEAT_ENCODER_EC11) || defined(FUSIONBEAT_ENCODER2_EC11) || FUSIONBEAT_HAS_IR
+#if defined(FUSIONBEAT_POWER_BUTTON_GPIO) || defined(FUSIONBEAT_WAKE_BUTTON_GPIO) || defined(FUSIONBEAT_ENCODER_EC11) || defined(FUSIONBEAT_ENCODER2_EC11) || FUSIONBEAT_HAS_IR
 #define FUSIONBEAT_HAS_DEEP_SLEEP_WAKE 1
 #else
 #define FUSIONBEAT_HAS_DEEP_SLEEP_WAKE 0
@@ -255,6 +278,20 @@
 #error "The enabled power button profile is incomplete in myhardware.h"
 #endif
 
+#if defined(FUSIONBEAT_POWER_BUTTON_EXPANDER_TCA9554) && \
+    !defined(FUSIONBEAT_POWER_BUTTON_EXPANDER_PIN)
+#error "The TCA9554 power button profile requires FUSIONBEAT_POWER_BUTTON_EXPANDER_PIN"
+#endif
+
+#if defined(FUSIONBEAT_WAKE_BUTTON_GPIO) && !defined(FUSIONBEAT_WAKE_BUTTON_ACTIVE_LOW)
+#error "The enabled wake button profile requires FUSIONBEAT_WAKE_BUTTON_ACTIVE_LOW"
+#endif
+
+#if defined(FUSIONBEAT_PMU_AXP2101) && \
+    (!defined(FUSIONBEAT_AXP2101_I2C_ADDRESS) || !defined(FUSIONBEAT_AXP2101_I2C_CLOCK_HZ))
+#error "The selected AXP2101 PMU profile is incomplete in myhardware.h"
+#endif
+
 #if FUSIONBEAT_HAS_AMPLIFIER_POWER && \
     (!defined(FUSIONBEAT_AMPLIFIER_POWER_ACTIVE_HIGH) || \
      !defined(FUSIONBEAT_AMPLIFIER_POWER_STARTUP_MS) || \
@@ -278,7 +315,7 @@
 #error "The selected Bluetooth profile is incomplete in myhardware.h"
 #endif
 
-#if FUSIONBEAT_HAS_SD && \
+#if FUSIONBEAT_HAS_SD && defined(FUSIONBEAT_SD_SPI) && \
     (!defined(FUSIONBEAT_SD_SHARE_LCD_SPI) || \
      !defined(FUSIONBEAT_SD_SPI_HOST) || !defined(FUSIONBEAT_SD_SCK_GPIO) || \
      !defined(FUSIONBEAT_SD_MOSI_GPIO) || !defined(FUSIONBEAT_SD_MISO_GPIO) || \
@@ -287,7 +324,13 @@
 #error "The selected SD SPI profile is incomplete in myhardware.h"
 #endif
 
-#if FUSIONBEAT_HAS_BATTERY && \
+#if FUSIONBEAT_HAS_SD && defined(FUSIONBEAT_SD_SDMMC) && \
+    (!defined(FUSIONBEAT_SD_CLK_GPIO) || !defined(FUSIONBEAT_SD_CMD_GPIO) || \
+     !defined(FUSIONBEAT_SD_D0_GPIO) || !defined(FUSIONBEAT_SD_SCAN_MAX_DEPTH))
+#error "The selected SDMMC profile is incomplete in myhardware.h"
+#endif
+
+#if defined(FUSIONBEAT_BATTERY_ADC_GPIO) && \
     (!defined(FUSIONBEAT_BATTERY_DIVIDER_TOP_OHM) || \
      !defined(FUSIONBEAT_BATTERY_DIVIDER_BOTTOM_OHM) || \
      !defined(FUSIONBEAT_BATTERY_ADC_ATTENUATION) || \
@@ -323,13 +366,27 @@ inline constexpr bool kHasAmplifierPower =
 inline constexpr bool kHasDeepSleepWake =
     FUSIONBEAT_HAS_DEEP_SLEEP_WAKE != 0;
 #if FUSIONBEAT_HAS_POWER_BUTTON
+#if defined(FUSIONBEAT_POWER_BUTTON_GPIO)
 inline constexpr int kPowerButtonGpio = FUSIONBEAT_POWER_BUTTON_GPIO;
+static_assert(kPowerButtonGpio >= 0 && kPowerButtonGpio < 64);
+#else
+inline constexpr int kPowerButtonGpio = -1;
+#endif
+#if defined(FUSIONBEAT_POWER_BUTTON_EXPANDER_TCA9554)
+inline constexpr int kPowerButtonExpanderPin = FUSIONBEAT_POWER_BUTTON_EXPANDER_PIN;
+static_assert(kPowerButtonExpanderPin >= 0 && kPowerButtonExpanderPin <= 7);
+#endif
 inline constexpr bool kPowerButtonActiveLow =
     FUSIONBEAT_POWER_BUTTON_ACTIVE_LOW != 0;
 inline constexpr uint32_t kPowerButtonDebounceMs =
     FUSIONBEAT_POWER_BUTTON_DEBOUNCE_MS;
-static_assert(kPowerButtonGpio >= 0 && kPowerButtonGpio < 64);
 static_assert(kPowerButtonDebounceMs >= 5 && kPowerButtonDebounceMs <= 250);
+#endif
+#if defined(FUSIONBEAT_WAKE_BUTTON_GPIO)
+inline constexpr int kWakeButtonGpio = FUSIONBEAT_WAKE_BUTTON_GPIO;
+inline constexpr bool kWakeButtonActiveLow =
+    FUSIONBEAT_WAKE_BUTTON_ACTIVE_LOW != 0;
+static_assert(kWakeButtonGpio >= 0 && kWakeButtonGpio < 64);
 #endif
 #if FUSIONBEAT_HAS_LED_STRIP
 inline constexpr int kLedStripGpio = FUSIONBEAT_LED_STRIP_GPIO;
@@ -346,7 +403,7 @@ static_assert(kLedStripDefaultCount <= kLedStripMaxCount);
 static_assert(kLedStripDefaultBrightness <= 100);
 #endif
 
-#if FUSIONBEAT_HAS_BATTERY
+#if defined(FUSIONBEAT_BATTERY_ADC_GPIO)
 inline constexpr int kBatteryAdcGpio = FUSIONBEAT_BATTERY_ADC_GPIO;
 inline constexpr uint32_t kBatteryDividerTopOhm =
     FUSIONBEAT_BATTERY_DIVIDER_TOP_OHM;
@@ -461,6 +518,21 @@ inline constexpr int kTouchClockHz = FUSIONBEAT_TOUCH_I2C_CLOCK_HZ;
 inline constexpr bool kTouchSwapXy = FUSIONBEAT_TOUCH_SWAP_XY != 0;
 inline constexpr bool kTouchInvertX = FUSIONBEAT_TOUCH_INVERT_X != 0;
 inline constexpr bool kTouchInvertY = FUSIONBEAT_TOUCH_INVERT_Y != 0;
+#if defined(FUSIONBEAT_TOUCH_REPEATED_START)
+inline constexpr bool kTouchRepeatedStart = FUSIONBEAT_TOUCH_REPEATED_START != 0;
+#else
+inline constexpr bool kTouchRepeatedStart = false;
+#endif
+#if defined(FUSIONBEAT_TOUCH_PACKET_SIZE)
+inline constexpr int kTouchPacketSize = FUSIONBEAT_TOUCH_PACKET_SIZE;
+#else
+inline constexpr int kTouchPacketSize = 8;
+#endif
+#if defined(FUSIONBEAT_TOUCH_FILTER_RELEASE_EVENT)
+inline constexpr bool kTouchFilterReleaseEvent = FUSIONBEAT_TOUCH_FILTER_RELEASE_EVENT != 0;
+#else
+inline constexpr bool kTouchFilterReleaseEvent = false;
+#endif
 #elif defined(FUSIONBEAT_TOUCH_XPT2046)
 inline constexpr bool kTouchSharesLcdSpi =
     FUSIONBEAT_TOUCH_SHARE_LCD_SPI != 0;
@@ -511,7 +583,7 @@ static_assert(kEncoderDirection == 1 || kEncoderDirection == -1,
               "Encoder direction must be 1 or -1");
 #endif
 
-#if FUSIONBEAT_HAS_BATTERY && defined(FUSIONBEAT_ENCODER_EC11)
+#if defined(FUSIONBEAT_BATTERY_ADC_GPIO) && defined(FUSIONBEAT_ENCODER_EC11)
 static_assert(kBatteryAdcGpio != kEncoderA &&
               kBatteryAdcGpio != kEncoderB &&
               kBatteryAdcGpio != kEncoderButton,
@@ -531,11 +603,39 @@ static_assert(kIrGpio >= 0);
 static_assert(kIrResolutionHz >= 1000000);
 #endif
 
-#if defined(FUSIONBEAT_AUDIO_PCM5102A)
+#if defined(FUSIONBEAT_PMU_AXP2101)
+inline constexpr int kAxp2101Address = FUSIONBEAT_AXP2101_I2C_ADDRESS;
+inline constexpr int kAxp2101ClockHz = FUSIONBEAT_AXP2101_I2C_CLOCK_HZ;
+static_assert(kAxp2101Address == 0x34);
+#endif
+
+#if defined(FUSIONBEAT_GPIO_EXPANDER_TCA9554)
+inline constexpr int kTca9554Address = FUSIONBEAT_TCA9554_I2C_ADDRESS;
+inline constexpr int kTca9554ClockHz = FUSIONBEAT_TCA9554_I2C_CLOCK_HZ;
+#if defined(FUSIONBEAT_LCD_RESET_EXPANDER_PIN)
+inline constexpr int kLcdResetExpanderPin = FUSIONBEAT_LCD_RESET_EXPANDER_PIN;
+#else
+inline constexpr int kLcdResetExpanderPin = -1;
+#endif
+#if defined(FUSIONBEAT_PA_CTRL_EXPANDER_PIN)
+inline constexpr int kPaCtrlExpanderPin = FUSIONBEAT_PA_CTRL_EXPANDER_PIN;
+#else
+inline constexpr int kPaCtrlExpanderPin = -1;
+#endif
+static_assert(kTca9554Address >= 0x20 && kTca9554Address <= 0x27);
+#endif
+
+#if defined(FUSIONBEAT_AUDIO_PCM5102A) || defined(FUSIONBEAT_AUDIO_ES8311)
 inline constexpr int kDacData = FUSIONBEAT_AUDIO_DATA_GPIO;
 inline constexpr int kDacBclk = FUSIONBEAT_AUDIO_BCLK_GPIO;
 inline constexpr int kDacLrck = FUSIONBEAT_AUDIO_LRCK_GPIO;
 static_assert(kDacData >= 0 && kDacBclk >= 0 && kDacLrck >= 0);
+#endif
+#if defined(FUSIONBEAT_AUDIO_ES8311)
+inline constexpr int kEs8311Address = FUSIONBEAT_ES8311_I2C_ADDRESS;
+inline constexpr int kEs8311ClockHz = FUSIONBEAT_ES8311_I2C_CLOCK_HZ;
+inline constexpr uint8_t kEs8311DacVolumeReg = FUSIONBEAT_ES8311_DAC_VOLUME_REG;
+static_assert(kEs8311Address == 0x18 || kEs8311Address == 0x19);
 #endif
 #if FUSIONBEAT_HAS_AUDIO_OUTPUT && defined(FUSIONBEAT_AUDIO_MCLK_GPIO)
 inline constexpr int kDacMclk = FUSIONBEAT_AUDIO_MCLK_GPIO;
@@ -544,14 +644,18 @@ inline constexpr int kDacMclk = -1;
 #endif
 
 #if FUSIONBEAT_HAS_AMPLIFIER_POWER
+#if defined(FUSIONBEAT_AMPLIFIER_POWER_GPIO)
 inline constexpr int kAmplifierPowerGpio = FUSIONBEAT_AMPLIFIER_POWER_GPIO;
+static_assert(kAmplifierPowerGpio >= 0 && kAmplifierPowerGpio < 64);
+#else
+inline constexpr int kAmplifierPowerGpio = -1;
+#endif
 inline constexpr bool kAmplifierPowerActiveHigh =
     FUSIONBEAT_AMPLIFIER_POWER_ACTIVE_HIGH != 0;
 inline constexpr uint32_t kAmplifierPowerStartupMs =
     FUSIONBEAT_AMPLIFIER_POWER_STARTUP_MS;
 inline constexpr uint32_t kAmplifierPowerHoldMs =
     FUSIONBEAT_AMPLIFIER_POWER_HOLD_MS;
-static_assert(kAmplifierPowerGpio >= 0 && kAmplifierPowerGpio < 64);
 static_assert(kAmplifierPowerStartupMs <= 1000);
 static_assert(kAmplifierPowerHoldMs <= 10000);
 #endif
@@ -574,6 +678,21 @@ static_assert(kBtI2sBclk >= 0 && kBtI2sLrck >= 0 && kBtI2sRxData >= 0);
 static_assert(kBtI2sBits == 16 || kBtI2sBits == 32,
               "Bluetooth I2S currently supports 16- or 32-bit slots");
 static_assert(kBtI2sSampleRate >= 8000 && kBtI2sSampleRate <= 96000);
+#endif
+
+#if defined(FUSIONBEAT_SD_SDMMC)
+inline constexpr int kSdClk = FUSIONBEAT_SD_CLK_GPIO;
+inline constexpr int kSdCmd = FUSIONBEAT_SD_CMD_GPIO;
+inline constexpr int kSdD0 = FUSIONBEAT_SD_D0_GPIO;
+#if defined(FUSIONBEAT_SD_SDMMC_FREQ_KHZ)
+inline constexpr uint32_t kSdSdmmcFreqKhz = FUSIONBEAT_SD_SDMMC_FREQ_KHZ;
+#else
+inline constexpr uint32_t kSdSdmmcFreqKhz = 10000;
+#endif
+inline constexpr uint8_t kSdScanMaxDepth = FUSIONBEAT_SD_SCAN_MAX_DEPTH;
+static_assert(kSdClk >= 0 && kSdCmd >= 0 && kSdD0 >= 0 &&
+              kSdSdmmcFreqKhz >= 400 && kSdSdmmcFreqKhz <= 40000 &&
+              kSdScanMaxDepth > 0);
 #endif
 
 #if defined(FUSIONBEAT_SD_SPI)
