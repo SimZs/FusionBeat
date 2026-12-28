@@ -126,10 +126,11 @@ You can also choose any of the three systems manually. The radio immediately con
 
 ## Changelog
 
-You can update an existing radio over the air (OTA). If you use a second language, upload the updated [language file](language_packs/) through the WebUI as well to get the new labels.
+If your radio already uses Hungarian, an OTA firmware update is enough for both button labels. For other languages besides English, also upload the updated [language file](language_packs/) through the WebUI.
 
 | Date | Version or source ID | Change |
 |---|---|---|
+| 2026-12-28 | **[261228-about-lang](https://github.com/SimZs/FusionBeat/commit/c041677)** | The WebUI now shows **Restart** and **Save screenshot** in the selected language on the About page. The Restart button on the radio is also translated. All 11 language packs have been updated. Older Hungarian packs now use the built-in Hungarian text for missing labels. |
 | 2026-12-28 | **[261228-screenshot](https://github.com/SimZs/FusionBeat/commit/c6ebab1)** | Save PNG screenshots from the WebUI. Improved handling of accented track titles from ICY, Icecast and MyOnlineRadio. A translucent message now appears when Station Manager writes to the radio. Corrected WebUI labels for IR controls and alarms, updated all 11 language packs and added an experimental Waveshare 3.5B profile. |
 | 2026-12-28 | **[261228-dlna](https://github.com/SimZs/FusionBeat/commit/3afd8b0)** | The radio fetches large DLNA listings in smaller batches so it can load long albums from Windows Media Player. The display and WebUI hide the play button for folders identified as empty or containing only photos or videos. |
 | 2026-12-28 | **[261228-battery-cal](https://github.com/SimZs/FusionBeat/commit/2317869)** | Calibrate the radio’s battery reading in the WebUI using a multimeter. Profile resistor values are unchanged. Updated all 11 language packs. |

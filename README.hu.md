@@ -126,10 +126,11 @@ Bármelyik módot kiválaszthatod kézzel is. A rádió azonnal átváltja a má
 
 ## Változásnapló
 
-A már telepített rádión OTA-val frissítheted a firmware-t. Ha másodlagos nyelvet használsz, az új feliratokhoz töltsd fel a friss [nyelvi fájlt](language_packs/) is a WebUI-ban.
+A két gomb magyar feliratához elegendő az OTA firmware-frissítés, ha a rádión már a magyar nyelvet használod. Más másodlagos nyelvhez töltsd fel a friss [nyelvi fájlt](language_packs/) is a WebUI-ban.
 
 | Dátum | Verzió vagy forrásazonosító | Változás |
 |---|---|---|
+| 2026-12-28 | **[261228-about-lang](https://github.com/SimZs/FusionBeat/commit/c041677)** | A WebUI Névjegy oldalán az **Újraindítás** és a **Képernyőkép mentése** gomb a kiválasztott nyelven jelenik meg. A kijelzőn is lefordítottuk az újraindítás gombját. Mind a 11 nyelvi csomag frissült. Régebbi magyar csomag használatakor a firmware a hiányzó feliratokat a beépített magyar szövegekkel pótolja. |
 | 2026-12-28 | **[261228-screenshot](https://github.com/SimZs/FusionBeat/commit/c6ebab1)** | PNG-képernyőkép a WebUI-ból. Javult az ékezetes dalcímek kezelése az ICY, az Icecast és a MyOnlineRadio adatainál. A Station Manager írásakor is megjelenik az áttetsző mentési üzenet. Javított WebUI-feliratok az IR-távirányítónál és az ébresztéseknél, 11 frissített nyelvi fájl és kísérleti Waveshare 3.5B profil. |
 | 2026-12-28 | **[261228-dlna](https://github.com/SimZs/FusionBeat/commit/3afd8b0)** | A rádió kisebb részletekben kéri le a nagy DLNA-albumokat, így a Windows Media Player hosszú számlistáit is be tudja olvasni. A kijelző és a WebUI elrejti a lejátszásgombot az üresnek vagy csak képeket, videókat tartalmazónak felismert mappáknál. |
 | 2026-12-28 | **[261228-battery-cal](https://github.com/SimZs/FusionBeat/commit/2317869)** | A rádió saját akkumulátorának mérése a WebUI-ban multiméterrel kalibrálható. A profil ellenállásértékei változatlanok. Mind a 11 nyelvi csomag frissült. |
