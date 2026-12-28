@@ -85,6 +85,10 @@ If a stream shows no track title or keeps displaying the same song, enter a MyOn
 
 Before installation, use **Setup WiFi → Import wifi.csv…** to load a yoRadio `wifi.csv` file. On an existing radio, import it under **Settings → Network** in the WebUI or from the first-boot setup page. Web import adds new networks and leaves saved passwords unchanged. [File format and saving networks](docs/INSTALL.md#wificsv)
 
+### Battery calibration
+
+If your profile has [analog battery measurement](docs/INSTALL.md#battery-measurement-and-charge-indicators) enabled, open **Settings → Battery calibration** in the WebUI to adjust the voltage and charge level shown on the radio. With the radio running, measure the battery voltage with a multimeter, enter the value in volts (for example **3.46**) and select **Calibrate**. The correction survives restarts. Select **Reset calibration** to return to the profile settings.
+
 ### Screensaver
 
 Choose a timeout under **Settings → Display**. Options marked **(idle only)** start the timer when you stop or pause playback. The player returns as soon as playback resumes. Backlight dimming has its own timer.
@@ -116,10 +120,11 @@ You can also choose any of the three systems manually. The radio immediately con
 
 ## Changelog
 
-Update the firmware to get the new screensaver controls and web-based Wi-Fi import. After an OTA update, upload the matching [language file](language_packs/) in the WebUI to see the new labels in your second language. English is built in.
+Update the firmware to enable battery calibration on profiles with analog battery measurement. After an OTA update, upload the matching [language file](language_packs/) in the WebUI to see the new labels in your second language. English is built in.
 
 | Date | Version or source ID | Change |
 |---|---|---|
+| 2026-12-28 | **[261228-battery-cal](https://github.com/SimZs/FusionBeat/commit/2317869)** | Calibrate the radio’s battery reading in the WebUI using a multimeter. Profile resistor values are unchanged. Updated all 11 language packs. |
 | 2026-12-28 | **[261228-screensaver-wifi](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Three clock styles, optional clock movement and an idle-only screensaver. Both the WebUI and the first-boot setup page accept `wifi.csv`. Updated all 11 language packs. |
 | 2026-12-28 | **[Installer 0.5.0](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Import yoRadio Wi-Fi networks. The JC3248W535EN profile now uses GPIO5 for battery measurement (off by default). The installer flags conflicts with the power button as you edit. |
 | 2026-12-27 | Installer 0.4.3 | Fixes PlatformIO linker paths when a workspace name contains `-L` (for example, `C:\FB-Luc`). Backs up the affected file and preserves the earlier manual fix. |

@@ -89,6 +89,14 @@ To display the radio’s battery level, turn on **Enabled** under **Battery meas
 
 The firmware estimates charge from the measured cell voltage, from 0% at 3.2 V to 100% at 4.2 V. In **Expert** mode, **ADC attenuation** sets the analog input attenuation. If the radio consistently differs from a multimeter reading at the battery, use **Voltage offset (mV)** to correct the difference.
 
+**Calibration in the WebUI**
+
+1. Keep the actual resistor values in your profile. Leave the radio running and wait for the reading to stabilize.
+2. Open **Settings → Battery calibration** and select **Refresh reading**.
+3. Measure the voltage across the battery terminals with a multimeter. Enter the reading in volts (for example **3.46** or **3,46**) and select **Calibrate**.
+
+The radio applies the stored multiplier before adding the profile’s fixed voltage offset. Calibrate again if you change the ADC pin, attenuation, divider values or offset. Select **Reset calibration** to remove the correction. This does not affect charge levels reported by Bluetooth devices.
+
 The main screen header shows a battery icon and a percentage. The adjacent source icon identifies the battery being displayed.
 
 | Source icon | Battery shown |

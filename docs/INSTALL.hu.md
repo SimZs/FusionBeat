@@ -89,6 +89,14 @@ Ha a rádió saját akkumulátorának töltöttségét is szeretnéd látni, a t
 
 A firmware a mért cellafeszültségből becsüli a töltöttséget (3,2 V-nál 0%, 4,2 V-nál 100%). **Expert** módban az **ADC attenuation** mezőben az analóg bemenet csillapítását állíthatod be. Ha a rádión kijelzett feszültség és a multiméterrel mért akkumulátorfeszültség között állandó eltérést tapasztalsz, a **Voltage offset (mV)** mezőben korrigálhatod.
 
+**Kalibrálás a WebUI-ban**
+
+1. Hagyd meg a profilban a tényleges ellenállásértékeket. Várd meg, hogy a működő rádión stabil legyen a mérés.
+2. Nyisd meg a **Beállítások → Akkumulátor kalibrálása** panelt, és válaszd a **Mérés frissítése** gombot.
+3. Mérd meg multiméterrel az akkumulátor kapcsain a feszültséget. Írd be voltban (például **3,46** vagy **3.46**), majd nyomd meg a **Kalibrálás** gombot.
+
+A rádió a mentett szorzóval korrigálja a mérést, majd hozzáadja a profil rögzített feszültségeltolását. Ha megváltoztatod az ADC-lábat, a csillapítást, az osztó értékeit vagy az eltolást, kalibrálj újra. A **Kalibráció törlése** gombbal eltávolíthatod a korrekciót. A Bluetooth-eszközök által közölt töltöttség nem változik.
+
 A főképernyő fejlécében az akkumulátorikon mellett százalékos érték látható. A mellette lévő **forrásikon** mutatja, hogy a három lehetséges kijelzés közül éppen melyiket látod:
 
 | Forrásikon | Melyik akkumulátort mutatja? |

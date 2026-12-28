@@ -85,6 +85,10 @@ Ha az adásból hiányzik a dalcím, vagy mindig ugyanaz a szám látszik, a Web
 
 A yoRadio `wifi.csv` fájlját telepítés előtt a **Setup WiFi → Import wifi.csv…** gombbal olvashatod be. Ha már használod a rádiót, a WebUI **Beállítások → Hálózat** részében vagy a rádió saját Wi-Fi-hálózatán megnyíló beállítóoldalon is importálhatsz. A webes import csak új hálózatokat vesz fel, a mentett jelszavakat érintetlenül hagyja. [Fájlformátum és mentés](docs/INSTALL.hu.md#wificsv)
 
+### Akkumulátor kalibrálása
+
+Ha a profilban engedélyezted az [analóg akkumulátormérést](docs/INSTALL.hu.md#akkumulátormérés-és-töltöttségjelzés), a WebUI **Beállítások → Akkumulátor kalibrálása** menüjében pontosíthatod a kijelzett feszültséget és töltöttséget. A működő rádiónál mérd meg multiméterrel az akkumulátor feszültségét, írd be voltban (például **3,46**), majd válaszd a **Kalibrálás** gombot. A korrekció újraindítás után is megmarad. A **Kalibráció törlése** gombbal visszaállhatsz a profil szerinti mérésre.
+
 ### Képernyővédő
 
 A **Beállítások → Kijelző** menüben válassz időtartamot. A **(szünetben)** jelölésű lehetőségeknél az időzítés a lejátszás leállításakor vagy szüneteltetésekor indul. Amikor újra elindítod a zenét, visszatér a lejátszó. A fényerő csökkentésének külön időzítője van.
@@ -116,10 +120,11 @@ Bármelyik módot kiválaszthatod kézzel is. A rádió azonnal átváltja a má
 
 ## Változásnapló
 
-Az új képernyővédőhöz és a webes Wi-Fi-importhoz frissítsd a firmware-t. OTA-frissítés után a magyar vagy más másodlagos nyelv új felirataihoz töltsd fel a megfelelő [nyelvi fájlt](language_packs/) is a WebUI-ban. Az angol be van építve.
+Az akkumulátor kalibrálásához frissítsd a firmware-t. OTA-frissítés után a magyar vagy más másodlagos nyelv új felirataihoz töltsd fel a megfelelő [nyelvi fájlt](language_packs/) is a WebUI-ban. Az angol be van építve.
 
 | Dátum | Verzió vagy forrásazonosító | Változás |
 |---|---|---|
+| 2026-12-28 | **[261228-battery-cal](https://github.com/SimZs/FusionBeat/commit/2317869)** | A rádió saját akkumulátorának mérése a WebUI-ban multiméterrel kalibrálható. A profil ellenállásértékei változatlanok. Mind a 11 nyelvi csomag frissült. |
 | 2026-12-28 | **[261228-screensaver-wifi](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | Három órastílus, kikapcsolható óramozgás és csak szünetben vagy leállításkor induló képernyővédő. A WebUI és az első indítás beállítóoldala is fogadja a `wifi.csv` fájlt. Mind a 11 nyelvi csomag frissült. |
 | 2026-12-28 | **[Installer 0.5.0](https://github.com/SimZs/FusionBeat/commit/1b938f5)** | yoRadio Wi-Fi-import, a JC3248W535EN profilban alapból kikapcsolt akkumulátormérés a GPIO5-ön, azonnali figyelmeztetés a bekapcsológombbal való ütközésre. |
 | 2026-12-27 | Installer 0.4.3 | Javítja a PlatformIO útvonalkezelését, ha a munkamappa neve `-L` karakterpárt tartalmaz (például `C:\FB-Luc`). Az érintett fájlról biztonsági mentést készít. A korábbi kézi javítást megtartja. |
