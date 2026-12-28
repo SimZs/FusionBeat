@@ -1,4 +1,5 @@
 #include "audio/radio_stream.h"
+#include "media/stream_text.h"
 #include "audio/local_metadata.h"
 #include "audio/decoder_registry.h"
 
@@ -800,6 +801,7 @@ void RadioStream::publishMetadata(DownloadContext& context) {
         }
         return;
     }
+    media::stream_text::normalize(title);
     ++context.metadata_titles;
     const bool no_title = !title[0];
     if (no_title) std::snprintf(title, sizeof(title), "No track info");

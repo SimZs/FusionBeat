@@ -5,10 +5,14 @@
 #include <cstdlib>
 
 #if FUSIONBEAT_HAS_BATTERY
+#if defined(FUSIONBEAT_BATTERY_AXP2101)
+#include "hal/axp2101_pmu.h"
+#else
 #include "esp_adc/adc_cali_scheme.h"
+#include "nvs.h"
+#endif
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "nvs.h"
 #endif
 
 namespace {
@@ -16,6 +20,7 @@ namespace {
 constexpr char kTag[] = "fusionbeat_battery";
 constexpr int64_t kSampleIntervalUs = 2000000;
 
+#if defined(FUSIONBEAT_BATTERY_ADC_GPIO)
 constexpr char kNamespace[] = "fb_battery";
 constexpr char kKey[] = "adc_gain_v1";
 constexpr uint32_t kUnity = 1000000;
@@ -60,6 +65,7 @@ uint32_t loadGain() {
     return saved.gain;
 }
 
+#endif
 struct ChargePoint {
     uint16_t millivolts;
     uint8_t percent;
@@ -93,6 +99,11 @@ namespace hal {
 
 esp_err_t BatteryMonitor::begin() {
 #if !FUSIONBEAT_HAS_BATTERY
+    return ESP_OK;
+#elif defined(FUSIONBEAT_BATTERY_AXP2101)
+    if (!axp2101Ready()) return ESP_ERR_INVALID_STATE;
+    initialized_ = true;
+    sampleIfDue(esp_timer_get_time());
     return ESP_OK;
 #else
     adc_unit_t unit_id = ADC_UNIT_1;
@@ -161,7 +172,9 @@ void BatteryMonitor::sampleIfDue(int64_t now_us) {
 }
 
 BatteryReading BatteryMonitor::reading() const {
-#if FUSIONBEAT_HAS_BATTERY
+#if defined(FUSIONBEAT_BATTERY_AXP2101)
+    return pmu_reading_;
+#elif defined(FUSIONBEAT_BATTERY_ADC_GPIO)
     const uint32_t base = freshBaseMv();
     if (!base) return {};
     const int32_t mv = correctedMv(base, gainPpm(), board::kBatteryVoltageOffsetMv);
@@ -173,7 +186,25 @@ BatteryReading BatteryMonitor::reading() const {
 #endif
 }
 
-#if FUSIONBEAT_HAS_BATTERY
+#if defined(FUSIONBEAT_BATTERY_AXP2101)
+void BatteryMonitor::sample() {
+    Axp2101Status status{};
+    pmu_reading_ = {};
+    if (axp2101ReadStatus(status) != ESP_OK) return;
+    BatteryReading next{};
+    next.charging = status.charging;
+    next.vbus_present = status.vbus_present;
+    if (status.battery_connected && status.voltage_mv >= 2500 &&
+        status.voltage_mv <= 4500) {
+        next.available = true;
+        next.voltage_mv = status.voltage_mv;
+        next.percent = (status.percent >= 0 && status.percent <= 100)
+            ? static_cast<uint8_t>(status.percent)
+            : chargePercent(status.voltage_mv);
+    }
+    pmu_reading_ = next;
+}
+#elif defined(FUSIONBEAT_BATTERY_ADC_GPIO)
 uint32_t BatteryMonitor::freshBaseMv() const {
     const uint32_t base = base_mv_.load();
     const uint32_t timestamp = sampled_ms_.load();

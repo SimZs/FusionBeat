@@ -1,4 +1,5 @@
 #include "app/clock_regions.h"
+#include "ui/screenshot.h"
 #include "ui/skin_meter.h"
 #include "ui/ui_task.h"
 #if __has_include(<skin_export.h>)
@@ -264,6 +265,9 @@ lv_obj_t* tone_label = nullptr;
 lv_obj_t* clock_label = nullptr;
 lv_obj_t* screensaver_overlay = nullptr;
 lv_obj_t* station_manager_overlay = nullptr;
+uint32_t manager_overlay_session = 0;
+bool manager_flush_failed = false;
+bool manager_frame_submitted = false;
 lv_obj_t* firmware_update_overlay = nullptr;
 lv_obj_t* language_install_overlay = nullptr;
 lv_obj_t* power_notice_overlay = nullptr;
@@ -802,6 +806,8 @@ uint8_t shown_bluetooth_battery_percent = 0;
 bool shown_battery_available = false;
 uint8_t shown_battery_percent = 0;
 uint16_t shown_battery_voltage_mv = 0;
+bool shown_battery_charging = false;
+bool shown_battery_vbus_present = false;
 bool battery_showing_bluetooth = false;
 uint32_t battery_next_rotation_ms = 0;
 bool shown_bluetooth_settings_ready = false;
@@ -1255,6 +1261,7 @@ void flush_cb(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
     }
     const int width = area->x2 - area->x1 + 1;
     const int height = area->y2 - area->y1 + 1;
+    if (ui::shot::drawing) ui::shot::copy(area->x1, area->y1, width, height, pixels);
     flush_started_us = esp_timer_get_time();
     // The display renders directly as big-endian RGB565.  LVGL 9.6 supports
     // this format natively, so no full-buffer byte-swap pass is needed here.
@@ -1271,6 +1278,7 @@ void flush_cb(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
     constexpr bool bufferCopied = board::kStrictSharedSpiTransactions;
 #endif
     if (err == ESP_OK) {
+        if (lv_display_flush_is_last(display)) manager_frame_submitted = true;
         if (bufferCopied) {
             const uint32_t elapsed = static_cast<uint32_t>(
                 esp_timer_get_time() - flush_started_us);
@@ -1287,6 +1295,8 @@ void flush_cb(lv_display_t* display, const lv_area_t* area, uint8_t* pixels) {
         panel_flush_pending = true;
         return;
     }
+    if (ui::shot::drawing) ui::shot::failed = true;
+    manager_flush_failed = true;
     ESP_LOGE(kTag, "LCD flush failed: %s", esp_err_to_name(err));
     const uint32_t elapsed = static_cast<uint32_t>(esp_timer_get_time() - flush_started_us);
     ++flush_count;
@@ -1303,6 +1313,8 @@ void flush_wait_cb(lv_display_t*) {
     // while the first buffer is transferred by DMA.
     if (!panel_flush_pending) return;
     const esp_err_t err = panel.waitFlush();
+    if (err != ESP_OK && ui::shot::drawing) ui::shot::failed = true;
+    if (err != ESP_OK) manager_flush_failed = true;
     if (err != ESP_OK) ESP_LOGE(kTag, "LCD DMA wait failed: %s", esp_err_to_name(err));
     const uint32_t elapsed = static_cast<uint32_t>(esp_timer_get_time() - flush_started_us);
     ++flush_count;
@@ -4167,6 +4179,7 @@ void store_favorite_artwork(uint16_t source_index,
 }
 
 void schedule_favorite_artwork() {
+    if (app::station_manager_session()) return;
     if (!station_artwork_service || !favorite_index) return;
     const uint32_t revision = station_artwork_service->mapRevision();
     if (favorite_logo_map_revision != revision) {
@@ -10673,6 +10686,36 @@ void hide_power_notice() {
     if (power_notice_overlay) lv_obj_set_hidden(power_notice_overlay, true);
 }
 
+// Render on the LVGL task, before other queued updates. A delayed frame
+// can only acknowledge its own session, even across a rapid end/begin.
+void sync_station_manager_overlay() {
+    const auto session = app::station_manager_session();
+    if (session == manager_overlay_session || !station_manager_overlay) return;
+    if (!session) {
+        lv_obj_set_hidden(station_manager_overlay, true);
+        manager_overlay_session = 0;
+        ESP_LOGI(kTag, "Station Manager overlay hidden");
+        return;
+    }
+    if (!standby_active) {
+        handle_display_activity(esp_timer_get_time());
+        lv_obj_set_hidden(station_manager_overlay, false);
+        lv_obj_move_foreground(station_manager_overlay);
+        lv_obj_invalidate(station_manager_overlay);
+        manager_flush_failed = manager_frame_submitted = false;
+        lv_refr_now(ui_display);
+        flush_wait_cb(ui_display);
+        if (manager_flush_failed || !manager_frame_submitted) {
+            lv_obj_set_hidden(station_manager_overlay, true);
+            return;
+        }
+    }
+    manager_overlay_session = session;
+    app::acknowledge_station_manager(session);
+    ESP_LOGI(kTag, "Station Manager overlay %s session=%lu",
+             standby_active ? "bypassed (standby)" : "drawn", static_cast<unsigned long>(session));
+}
+
 void build_station_manager_overlay() {
     station_manager_overlay = lv_obj_create(lv_layer_top());
     lv_obj_set_size(station_manager_overlay, board::kWidth, board::kHeight);
@@ -12316,25 +12359,34 @@ void render_header_battery(bool sources_changed) {
     if (reading_available) {
         std::snprintf(value, sizeof(value), "%u%%",
                       static_cast<unsigned>(percent));
+    } else if (!battery_showing_bluetooth && shown_battery_vbus_present) {
+        std::snprintf(value, sizeof(value), "USB");
     }
     lv_label_set_text(battery_percent_label, value);
 
     const char* symbol = LV_SYMBOL_BATTERY_EMPTY;
-    if (reading_available) {
+    if (!battery_showing_bluetooth && shown_battery_charging && reading_available) {
+        symbol = LV_SYMBOL_CHARGE;
+    } else if (!battery_showing_bluetooth && !reading_available &&
+               shown_battery_vbus_present) {
+        symbol = LV_SYMBOL_USB;
+    } else if (reading_available) {
         symbol = percent >= 88 ? LV_SYMBOL_BATTERY_FULL
                : percent >= 63 ? LV_SYMBOL_BATTERY_3
                : percent >= 38 ? LV_SYMBOL_BATTERY_2
                : percent >= 13 ? LV_SYMBOL_BATTERY_1
                                : LV_SYMBOL_BATTERY_EMPTY;
     }
+    const bool icon_active = reading_available ||
+        (!battery_showing_bluetooth && shown_battery_vbus_present);
     lv_label_set_text(battery_icon_label, symbol);
     lv_obj_set_style_opa(battery_icon_label,
-                         reading_available ? LV_OPA_COVER : LV_OPA_40, 0);
+                         icon_active ? LV_OPA_COVER : LV_OPA_40, 0);
     lv_obj_set_style_opa(battery_percent_label,
-                         reading_available ? LV_OPA_COVER : LV_OPA_40, 0);
+                         icon_active ? LV_OPA_COVER : LV_OPA_40, 0);
 
     if (!battery_details_label) return;
-    char detail[192]{};
+    char detail[256]{};
     size_t used = 0;
     if (board::kHasBattery) {
         if (local_valid) {
@@ -12349,10 +12401,20 @@ void render_header_battery(bool sources_changed) {
                 detail, sizeof(detail),
                 translated(app::TextId::BatteryLocalFormat),
                 percent_text, voltage_text));
+            if (shown_battery_charging && used < sizeof(detail)) {
+                used += static_cast<size_t>(std::snprintf(
+                    detail + used, sizeof(detail) - used, " · %s",
+                    translated(app::TextId::BatteryCharging)));
+            }
         } else {
             used = static_cast<size_t>(std::snprintf(
                 detail, sizeof(detail), "%s",
                 translated(app::TextId::BatteryLocalUnavailable)));
+        }
+        if (shown_battery_vbus_present && used < sizeof(detail)) {
+            used += static_cast<size_t>(std::snprintf(
+                detail + used, sizeof(detail) - used, "\n%s",
+                translated(app::TextId::BatteryVbusPresent)));
         }
     }
     if (bluetooth_valid && used < sizeof(detail)) {
@@ -12989,6 +13051,7 @@ void apply_event(const app::UiEvent& event) {
         break;
 
     case app::UiEventKind::AudioLevelChanged:
+        if (manager_overlay_session) break;
 #if defined(FUSIONBEAT_DISPLAY_SSD1322)
         if (!waveform_playback_active && !waveform_tone_active) break;
         update_stereo_meter(event.audio_left, event.audio_right);
@@ -13042,7 +13105,9 @@ void apply_event(const app::UiEvent& event) {
             shown_battery_available != event.battery_available;
         const bool battery_changed = battery_source_changed ||
             shown_battery_percent != event.battery_percent ||
-            shown_battery_voltage_mv != event.battery_voltage_mv;
+            shown_battery_voltage_mv != event.battery_voltage_mv ||
+            shown_battery_charging != event.battery_charging ||
+            shown_battery_vbus_present != event.battery_vbus_present;
         if (shown_pcm_percent != event.pcm_percent ||
             shown_wifi_connected != event.wifi_connected ||
             shown_wifi_rssi_dbm != event.wifi_rssi_dbm ||
@@ -13067,6 +13132,8 @@ void apply_event(const app::UiEvent& event) {
             shown_battery_available = event.battery_available;
             shown_battery_percent = event.battery_percent;
             shown_battery_voltage_mv = event.battery_voltage_mv;
+            shown_battery_charging = event.battery_charging;
+            shown_battery_vbus_present = event.battery_vbus_present;
             render_header_battery(battery_source_changed);
         }
         }
@@ -13407,13 +13474,7 @@ void apply_event(const app::UiEvent& event) {
         render_dlna_settings();
         break;
     case app::UiEventKind::StationManagerSessionChanged:
-        if (station_manager_overlay) {
-            lv_obj_set_hidden(station_manager_overlay,
-                              !event.station_manager_active);
-            if (event.station_manager_active) {
-                lv_obj_move_foreground(station_manager_overlay);
-            }
-        }
+        sync_station_manager_overlay();
         break;
     case app::UiEventKind::FirmwareUpdateSessionChanged:
         if (firmware_update_overlay) {
@@ -13881,6 +13942,7 @@ void task(void* context) {
             }
         }
 #endif
+        sync_station_manager_overlay();
         if (app::receive_ui(event, pdMS_TO_TICKS(10))) {
             present.fill(false);
             do {
@@ -13981,12 +14043,32 @@ void task(void* context) {
         update_header_battery_rotation();
         update_day_night_automation();
         refresh_diagnostics();
+        if (manager_overlay_session) last_display_activity_us = started;
         update_display_idle(started);
 #if defined(FUSIONBEAT_TOUCH_XPT2046)
         update_touch_calibration(started);
 #endif
         schedule_favorite_artwork();
         lv_timer_handler();
+        if (ui::shot::state.load() != ui::shot::State::Idle) {
+            uint8_t format = visual_polarity_inverted() ? 2 : 0;
+#if FUSIONBEAT_INVERTED_UI_COLOR_PROFILE
+            if (visual_polarity_inverted()) format |= 8; // undo panel_ui_color R/B swap
+#endif
+#if defined(FUSIONBEAT_DISPLAY_ILI9488)
+            format |= 1; // little-endian RGB565
+#elif defined(FUSIONBEAT_DISPLAY_SSD1322)
+            format = 4 | (display_inverted ? 2 : 0);
+#endif
+            const bool low = shown_player_playback == app::Playback::Playing &&
+                shown_media_source != app::ui_contract::MediaSource::Bluetooth && shown_pcm_percent < 35;
+            ui::shot::service(standby_active || wifi_setup_active || wifi_form_open, low, format, [] {
+                lv_obj_invalidate(lv_screen_active());
+                lv_refr_now(ui_display);
+                flush_wait_cb(ui_display); // Finish the final strip before publishing.
+                if (wifi_setup_active || wifi_form_open || standby_active) ui::shot::failed = true;
+            });
+        }
         const uint32_t elapsed = static_cast<uint32_t>(esp_timer_get_time() - started);
         ++render_count;
         render_total_us += elapsed;

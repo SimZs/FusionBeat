@@ -1,4 +1,5 @@
 #include "app/clock_regions.h"
+#include "ui/screenshot.h"
 #include "net/playlist_web.h"
 #include "hal/battery_monitor.h"
 #include "media/album_artwork.h"
@@ -294,23 +295,30 @@ bool ensureStationLogoDirectory() {
     return true;
 }
 
-esp_err_t sendJsonString(httpd_req_t* request, const char* value) {
-    char escaped[512];
-    size_t used = 0;
+// Keep the escaping rules identical for individual values and batched responses.
+esp_err_t appendJsonString(char* escaped, size_t capacity, size_t& used, const char* value) {
+    if (capacity - used < 2) return ESP_ERR_INVALID_SIZE;
     escaped[used++] = '"';
     for (const unsigned char* p = reinterpret_cast<const unsigned char*>(value); *p; ++p) {
-        if (used + 7 >= sizeof(escaped)) return ESP_ERR_INVALID_SIZE;
+        if (used + 7 >= capacity) return ESP_ERR_INVALID_SIZE;
         if (*p == '"' || *p == '\\') {
             escaped[used++] = '\\';
             escaped[used++] = *p;
         } else if (*p < 0x20) {
-            used += std::snprintf(escaped + used, sizeof(escaped) - used, "\\u%04x", *p);
+            used += std::snprintf(escaped + used, capacity - used, "\\u%04x", *p);
         } else {
             escaped[used++] = *p;
         }
     }
     escaped[used++] = '"';
-    return httpd_resp_send_chunk(request, escaped, used);
+    return ESP_OK;
+}
+
+esp_err_t sendJsonString(httpd_req_t* request, const char* value) {
+    char escaped[512];
+    size_t used = 0;
+    const auto err = appendJsonString(escaped, sizeof escaped, used, value);
+    return err == ESP_OK ? httpd_resp_send_chunk(request, escaped, used) : err;
 }
 // The 404 handler has no per-route user_ctx. A plain pointer is used instead
 // of httpd's global_user_ctx, which httpd_stop() would free().
@@ -697,7 +705,12 @@ bool PlaylistWeb::begin() {
     ota_upload.method = HTTP_POST;
     ota_upload.handler = uploadOta;
     ota_upload.user_ctx = this;
-    if (httpd_register_uri_handler(server_, &root) != ESP_OK ||
+    httpd_uri_t screenshot{};
+    screenshot.uri = "/api/screenshot";
+    screenshot.method = HTTP_POST;
+    screenshot.handler = ui::shot::serve;
+    if (httpd_register_uri_handler(server_, &screenshot) != ESP_OK ||
+        httpd_register_uri_handler(server_, &root) != ESP_OK ||
         httpd_register_uri_handler(server_, &playlist_page) != ESP_OK ||
         httpd_register_uri_handler(server_, &settings_page) != ESP_OK ||
         httpd_register_uri_handler(server_, &wifi_page) != ESP_OK ||
@@ -1126,18 +1139,38 @@ esp_err_t PlaylistWeb::readI18n(httpd_req_t* request) {
     }
     if (httpd_resp_sendstr_chunk(request, "],\"dictionary\":{") != ESP_OK)
         return ESP_FAIL;
+    // Thousands of tiny HTTP chunks can starve the decoder during a settings load.
+    // Allocate only for the duration of this response, never from the DMA heap.
+    constexpr size_t capacity = 4096;
+    auto* batch = static_cast<char*>(heap_caps_malloc(capacity, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+    if (!batch) return ESP_ERR_NO_MEM;
+    esp_err_t result = ESP_OK;
+    size_t used = 0;
     constexpr size_t text_count = static_cast<size_t>(app::TextId::Count);
     for (size_t i = 0; i < text_count; ++i) {
         const auto id = static_cast<app::TextId>(i);
-        if (i && httpd_resp_sendstr_chunk(request, ",") != ESP_OK)
-            return ESP_FAIL;
-        if (sendJsonString(request,
-                app::builtinText(app::BuiltinLanguage::Hungarian, id)) != ESP_OK ||
-            httpd_resp_sendstr_chunk(request, ":") != ESP_OK ||
-            sendJsonString(request, self->languages_.text(selected_index, id)) != ESP_OK) {
-            return ESP_FAIL;
+        // Retry an entry in an empty buffer if escaping does not fit.
+        const auto append = [&]() {
+            if (capacity - used < 4) return false;
+            if (i) batch[used++] = ',';
+            if (appendJsonString(batch, capacity, used,
+                    app::builtinText(app::BuiltinLanguage::Hungarian, id)) != ESP_OK) return false;
+            batch[used++] = ':';
+            return appendJsonString(batch, capacity, used,
+                    self->languages_.text(selected_index, id)) == ESP_OK;
+        };
+        const size_t complete = used;
+        if (append()) continue;
+        if (!complete || httpd_resp_send_chunk(request, batch, complete) != ESP_OK) {
+            result = ESP_FAIL;
+            break;
         }
+        used = 0;
+        if (!append()) { result = ESP_ERR_INVALID_SIZE; break; }
     }
+    if (result == ESP_OK && used) result = httpd_resp_send_chunk(request, batch, used);
+    heap_caps_free(batch);
+    if (result != ESP_OK) return result;
     if (httpd_resp_sendstr_chunk(request, "}}") != ESP_OK) return ESP_FAIL;
     return httpd_resp_send_chunk(request, nullptr, 0);
 }
@@ -1201,7 +1234,7 @@ esp_err_t PlaylistWeb::readSettings(httpd_req_t* request) {
         static_cast<unsigned>(settings.screensaver_font),
         settings.display_rotation_180 ? "true" : "false",
         settings.display_inverted ? "true" : "false",
-        FUSIONBEAT_HAS_BATTERY ? "true" : "false",
+        FUSIONBEAT_HAS_BATTERY_ADC ? "true" : "false",
         touch_calibration.available ? "true" : "false",
         touch_calibration.stored ? "true" : "false",
         touch_calibration.active ? "true" : "false",
@@ -1460,7 +1493,7 @@ esp_err_t PlaylistWeb::writeMqtt(httpd_req_t* request) {
     return httpd_resp_sendstr(request, "MQTT settings saved");
 }
 
-#if FUSIONBEAT_HAS_BATTERY
+#if FUSIONBEAT_HAS_BATTERY_ADC
 static esp_err_t batterySettings(httpd_req_t* request, hal::BatteryMonitor& battery,
                                  const char* value) {
     if (std::strcmp(value, "read") != 0) {
@@ -1534,7 +1567,7 @@ esp_err_t PlaylistWeb::writeSettings(httpd_req_t* request) {
     const char* language_code = std::strncmp(body, language_prefix,
         sizeof(language_prefix) - 1) == 0 ? body + sizeof(language_prefix) - 1 : body;
     if (std::strncmp(body, "battery=", 8) == 0) {
-#if FUSIONBEAT_HAS_BATTERY
+#if FUSIONBEAT_HAS_BATTERY_ADC
         return batterySettings(request, self->battery_, body + 8);
 #else
         return httpd_resp_send_err(request, HTTPD_400_BAD_REQUEST, "Battery ADC disabled");
@@ -2399,7 +2432,8 @@ esp_err_t PlaylistWeb::readPlayer(httpd_req_t* request) {
                   static_cast<unsigned>(state.channels),
                   state.wifi_connected ? "true" : "false",
                   state.wifi_rssi_dbm,
-                  self->station_manager_active_.load(std::memory_order_acquire)
+                  self->station_manager_active_.load(std::memory_order_acquire) &&
+                      app::station_manager_presented()
                       ? "true" : "false",
                   static_cast<unsigned long>(self->artwork_.webCoverRevision()),
                   static_cast<unsigned long>(self->playlist_revision_.load()),

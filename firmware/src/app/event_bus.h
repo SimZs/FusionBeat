@@ -7,6 +7,10 @@ namespace app {
 using UiEventObserver = void (*)(const UiEvent& event, void* context);
 
 bool init_queues();
+// Zero when inactive. Only the UI task acknowledges a displayed session.
+uint32_t station_manager_session();
+void acknowledge_station_manager(uint32_t session);
+bool station_manager_presented();
 bool post_ui(const UiEvent& event);
 bool receive_ui(UiEvent& event, TickType_t timeout);
 bool post_command(const Command& command);

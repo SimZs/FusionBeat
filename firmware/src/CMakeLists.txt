@@ -61,6 +61,9 @@ idf_component_register(
         "hal/xpt2046_touch.cpp"
         "hal/rotary_encoder.cpp"
         "hal/mcp23017_encoder.cpp"
+        "hal/tca9554_expander.cpp"
+        "hal/axp2101_pmu.cpp"
+        "hal/es8311_codec.cpp"
         "hal/power_button.cpp"
         "hal/shared_spi_lock.cpp"
         "hal/shared_i2c.cpp"
@@ -87,7 +90,7 @@ idf_component_register(
         "ui/fusionbeat_settings_32.c"
     INCLUDE_DIRS "." ${skin_includes}
     PRIV_INCLUDE_DIRS "${CMAKE_SOURCE_DIR}/managed_components/lvgl__lvgl/src/libs/tjpgd"
-    REQUIRES esp_lcd esp_driver_spi esp_driver_sdspi sdmmc fatfs esp_driver_i2c esp_driver_i2s esp_driver_uart esp_driver_gpio esp_driver_rmt esp_driver_tsens esp_adc esp_timer esp_system esp_app_format freertos esp_wifi esp_netif esp_event esp_http_client esp_http_server heap json mbedtls mqtt nvs_flash
+    REQUIRES esp_lcd esp_driver_spi esp_driver_sdspi esp_driver_sdmmc sdmmc fatfs esp_driver_i2c esp_driver_i2s esp_driver_uart esp_driver_gpio esp_driver_rmt esp_driver_tsens esp_adc esp_timer esp_system esp_app_format freertos esp_wifi esp_netif esp_event esp_http_client esp_http_server heap json mbedtls mqtt nvs_flash
 )
 
 # PlatformIO's board_build.embed_files generates the assembly source; this

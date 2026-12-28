@@ -55,12 +55,20 @@ bool enterDeepSleep(std::time_t next_alarm_epoch) {
         }
         mask |= UINT64_C(1) << static_cast<unsigned>(pin);
     };
-	#if FUSIONBEAT_HAS_POWER_BUTTON
+	#if defined(FUSIONBEAT_POWER_BUTTON_GPIO)
 	    if constexpr (board::kPowerButtonActiveLow) {
 	        add_gpio(board::kPowerButtonGpio);
 	    } else {
 	        ESP_LOGE(kTag,
 	                 "active-HIGH power button cannot share the active-LOW wake group");
+	    }
+	#endif
+	#if defined(FUSIONBEAT_WAKE_BUTTON_GPIO)
+	    if constexpr (board::kWakeButtonActiveLow) {
+	        add_gpio(board::kWakeButtonGpio);
+	    } else {
+	        ESP_LOGE(kTag,
+	                 "active-HIGH wake button cannot share the active-LOW wake group");
 	    }
 	#endif
 	#if defined(FUSIONBEAT_ENCODER_EC11)

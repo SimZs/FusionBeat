@@ -1,4 +1,5 @@
 #include "net/station_metadata.h"
+#include "media/stream_text.h"
 
 #include <algorithm>
 #include <cctype>
@@ -139,24 +140,6 @@ bool parseTitle(const char* body, const char* id, char* title, size_t capacity) 
     return false;
 }
 
-// Some Icecast relays re-encode UTF-8 bytes as Latin-1. Only collapse
-// complete double-encoded two-byte characters, leaving native accents alone.
-void repairRelayText(char* text) {
-    auto* out = reinterpret_cast<unsigned char*>(text);
-    auto* in = out;
-    while (*in) {
-        if (in[0] == 0xc3 && in[1] >= 0x82 && in[1] <= 0x9f &&
-            in[2] == 0xc2 && in[3] >= 0x80 && in[3] <= 0xbf) {
-            *out++ = in[1] + 0x40;
-            *out++ = in[3];
-            in += 4;
-        } else {
-            *out++ = *in++;
-        }
-    }
-    *out = 0;
-}
-
 // Bound nesting before invoking the recursive JSON parser on a remote document.
 bool parseIcecast(const char* body, const net::ExternalMetadataSource& source,
                   char* title, size_t capacity) {
@@ -195,23 +178,16 @@ bool parseIcecast(const char* body, const net::ExternalMetadataSource& source,
             }
             item=match;
         }
-        auto trim=[](char* s) {
-            if (!s) return s;
-            repairRelayText(s);
-            while (*s && static_cast<unsigned char>(*s)<=32) ++s;
-            char* end=s+std::strlen(s);
-            while (end>s && static_cast<unsigned char>(end[-1])<=32) *--end=0;
-            for (char* p=s; *p; ++p) if (static_cast<unsigned char>(*p)<32) *p=' ';
-            return s;
-        };
         char* track=cJSON_GetStringValue(get(item,"title"));
         if (!track) return false;
         if (auto* suffix=std::strstr(track,">> ")) {
             if (suffix==track || suffix[-1]==' ') *suffix=0;
         }
-        track=trim(track);
+        char* artist=cJSON_GetStringValue(get(item,"artist"));
+        media::stream_text::clean(artist);
+        if (artist && *artist) media::stream_text::clean(track);
+        else media::stream_text::normalize(track);
         if (!*track) return true;
-        const char* artist=trim(cJSON_GetStringValue(get(item,"artist")));
         int len=artist && *artist ? std::snprintf(title,capacity,"%s - %s",artist,track)
                                   : std::snprintf(title,capacity,"%s",track);
         if (len>=static_cast<int>(capacity)) {
@@ -282,6 +258,7 @@ bool fetchExternalMetadata(const ExternalMetadataSource& source, char* title, si
                 const bool complete = used > 0 && esp_http_client_is_complete_data_received(client);
                 success = complete && (source.stream_url ? parseIcecast(body, source, title, capacity)
                                                         : parseTitle(body, source.id, title, capacity));
+                if (success && !source.stream_url) media::stream_text::normalize(title);
                 if (!success) {
                     ESP_LOGW(kTag, "metadata ID=%s response: bytes=%u complete=%d title=%d",
                              source.stream_url ? "Icecast" : source.id, static_cast<unsigned>(used), complete, title[0] != '\0');

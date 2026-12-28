@@ -10,6 +10,10 @@ QueueHandle_t command_queue = nullptr;
 StaticQueue_t ui_queue_control{};
 StaticQueue_t command_queue_control{};
 std::atomic<uint32_t> dropped{0};
+// Single producer (main task), independent of the bounded UI queue.
+uint32_t manager_sequence = 0;
+std::atomic<uint32_t> manager_requested{0};
+std::atomic<uint32_t> manager_displayed{0};
 constexpr int kNoLanguageRequest = -1;
 constexpr int kBootFinished = -2;
 std::atomic<int> boot_language{kNoLanguageRequest};
@@ -37,7 +41,25 @@ bool init_queues() {
     return ui_queue != nullptr && command_queue != nullptr;
 }
 
+uint32_t station_manager_session() {
+    return manager_requested.load(std::memory_order_acquire);
+}
+
+void acknowledge_station_manager(uint32_t session) {
+    manager_displayed.store(session, std::memory_order_release);
+}
+
+bool station_manager_presented() {
+    const auto session = station_manager_session();
+    return session && session == manager_displayed.load(std::memory_order_acquire);
+}
+
 bool post_ui(const UiEvent& event) {
+    if (event.kind == UiEventKind::StationManagerSessionChanged) {
+        if (event.station_manager_active && ++manager_sequence == 0) ++manager_sequence;
+        manager_requested.store(event.station_manager_active ? manager_sequence : 0,
+                                std::memory_order_release);
+    }
     const bool queued = ui_queue && xQueueSend(ui_queue, &event, 0) == pdTRUE;
     // State projections (WebUI, MQTT and artwork lookup) must still see the
     // newest event if the bounded LVGL queue is momentarily full. They are

@@ -2,6 +2,8 @@
 
 #if defined(FUSIONBEAT_HARDWARE_AXS15231B)
 #include "hardware_profiles/jc3248w535.h"
+#elif defined(FUSIONBEAT_HARDWARE_WAVESHARE35B)
+#include "hardware_profiles/waveshare35b.h"
 #elif defined(FUSIONBEAT_HARDWARE_NV3041A)
 
 #include "hardware_profiles/nv3041a_gt911.h"
