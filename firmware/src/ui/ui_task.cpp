@@ -3920,8 +3920,8 @@ bool dlna_has_previous_page() {
 }
 
 bool dlna_has_next_page() {
-    if (!dlna_browser_ready() || shown_dlna.entry_count == 0) return false;
-    const uint32_t end = shown_dlna.starting_index + shown_dlna.entry_count;
+    if (!dlna_browser_ready()) return false;
+    const uint32_t end = shown_dlna.starting_index + net::DlnaService::kPageSize;
     return shown_dlna.total_matches != 0
         ? end < shown_dlna.total_matches
         : shown_dlna.entry_count == net::DlnaService::kPageSize;
@@ -4388,7 +4388,8 @@ void playlist_click_cb(lv_event_t* event) {
                 DlnaBrowserRowKind::Entry &&
             dlna_service &&
             dlna_service->copyEntry(entry_index, dlna_entry_scratch) &&
-            dlna_entry_scratch.kind == net::dlna::EntryKind::Container) {
+            dlna_entry_scratch.kind == net::dlna::EntryKind::Container &&
+            dlna_entry_scratch.can_play) {
             const net::DlnaEntrySummary entry = dlna_entry_scratch;
             app::Command command{};
             command.kind = app::CommandKind::DlnaBuildQueue;
@@ -4459,7 +4460,7 @@ bool activate_playlist_index(size_t index) {
                     : 0;
             } else {
                 starting_index = shown_dlna.starting_index +
-                    shown_dlna.entry_count;
+                    net::DlnaService::kPageSize;
             }
             if (!request_dlna_browse(shown_dlna.object_id, starting_index)) {
                 return false;
@@ -4764,7 +4765,7 @@ void draw_dlna_browser(lv_layer_t* layer, size_t total) {
             // folder rows gain a separate play action while tapping the name
             // continues to open the folder.
             action_symbol = entry.kind == net::dlna::EntryKind::Container &&
-                    dlna_history_depth < 2
+                    (dlna_history_depth < 2 || !entry.can_play)
                 ? LV_SYMBOL_RIGHT : LV_SYMBOL_PLAY;
             std::snprintf(title, sizeof(title), "%s",
                           entry.title[0] ? entry.title : "-");

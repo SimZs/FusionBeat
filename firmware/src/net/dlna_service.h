@@ -45,6 +45,7 @@ struct DlnaSnapshot {
 
 struct DlnaEntrySummary {
     dlna::EntryKind kind = dlna::EntryKind::Container;
+    bool can_play = false;
     char object_id[dlna::kObjectIdCapacity]{};
     char title[dlna::kTitleCapacity]{};
     char artist[dlna::kMetadataCapacity]{};
@@ -137,7 +138,7 @@ private:
     bool fetchDescription(const char* location, ServerRecord& output);
     bool fetchBrowse(const ServerRecord& server, const char* object_id,
                      uint32_t starting_index, dlna::BrowseEntry* output,
-                     dlna::BrowseSummary& summary);
+                     dlna::BrowseSummary& summary, size_t limit = kPageSize);
     bool loadCacheFile();
     bool persistCacheFile();
     void requestCachePersist();

@@ -155,12 +155,13 @@ bool terminated(const char (&text)[Capacity]) {
 
 bool fetchHttp(const char* url, esp_http_client_method_t method,
                const char* body, size_t body_length, char* output,
-               size_t capacity, size_t& used) {
+               size_t capacity, size_t& used, bool* oversized = nullptr,
+               bool probe = false, int* http_status = nullptr) {
     used = 0;
     if (!url || !*url || !output || capacity < 2) return false;
     esp_http_client_config_t config{};
     config.url = url;
-    config.timeout_ms = 8000;
+    config.timeout_ms = probe ? 1200 : 8000;
     config.buffer_size = 2048;
     config.buffer_size_tx = 2048;
     config.disable_auto_redirect = false;
@@ -196,6 +197,7 @@ bool fetchHttp(const char* url, esp_http_client_method_t method,
         if (payload_sent) {
             const int64_t content_length = esp_http_client_fetch_headers(client);
             const int status = esp_http_client_get_status_code(client);
+            if (http_status) *http_status = status;
             if (status >= 200 && status < 300 &&
                 content_length < static_cast<int64_t>(capacity)) {
                 const int bytes = esp_http_client_read_response(
@@ -204,8 +206,11 @@ bool fetchHttp(const char* url, esp_http_client_method_t method,
                     used = static_cast<size_t>(bytes);
                     output[used] = '\0';
                     okay = esp_http_client_is_complete_data_received(client);
+                    if (oversized && !okay && used == capacity - 1) *oversized = true;
                 }
             } else {
+                if (oversized && status >= 200 && status < 300 &&
+                    content_length >= static_cast<int64_t>(capacity)) *oversized = true;
                 ESP_LOGW(kTag, "HTTP %d from %s (length=%lld)", status, url,
                          static_cast<long long>(content_length));
             }
@@ -355,6 +360,7 @@ bool DlnaService::copyEntry(size_t index, DlnaEntrySummary& output) const {
         const dlna::BrowseEntry& source = entries_[index];
         output = {};
         output.kind = source.kind;
+        output.can_play = source.can_play;
         output.duration_ms = source.duration_ms;
         std::snprintf(output.object_id, sizeof(output.object_id), "%s",
                       source.object_id);
@@ -381,6 +387,7 @@ bool DlnaService::copyWebEntry(size_t index, DlnaEntrySummary& output) const {
         const dlna::BrowseEntry& source = web_entries_[index];
         output = {};
         output.kind = source.kind;
+        output.can_play = source.can_play;
         output.duration_ms = source.duration_ms;
         std::snprintf(output.object_id, sizeof(output.object_id), "%s",
                       source.object_id);
@@ -964,11 +971,9 @@ bool DlnaService::fetchBrowse(const ServerRecord& server,
                               const char* object_id,
                               uint32_t starting_index,
                               dlna::BrowseEntry* output,
-                              dlna::BrowseSummary& summary) {
+                              dlna::BrowseSummary& summary, size_t limit) {
     char request[1152]{};
-    const size_t request_length = dlna::buildBrowseRequest(
-        object_id, starting_index, kPageSize, request, sizeof(request));
-    if (!request_length) return false;
+    summary = {};
     auto* response = static_cast<char*>(heap_caps_malloc(
         kMaximumSoapBytes + 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     auto* scratch = static_cast<char*>(heap_caps_malloc(
@@ -978,13 +983,47 @@ bool DlnaService::fetchBrowse(const ServerRecord& server,
         heap_caps_free(scratch);
         return false;
     }
-    size_t used = 0;
-    const bool fetched = fetchHttp(server.control_url, HTTP_METHOD_POST,
-                                   request, request_length, response,
-                                   kMaximumSoapBytes + 1, used);
-    const bool parsed = fetched && dlna::parseBrowseResponse(
-        response, used, scratch, kMaximumSoapBytes + 1, output, kPageSize,
-        summary);
+    // Keep logical pages aligned even when WMP supplies many resources per track.
+    // NumberReturned includes filtered items. Only visible items occupy output.
+    bool parsed = false;
+    size_t batch = limit;
+    bool all_fields = false;
+    while (summary.number_returned < limit) {
+        const uint32_t offset = starting_index + summary.number_returned;
+        if (offset < starting_index) break;
+        batch = std::min<size_t>(batch, limit - summary.number_returned);
+        const size_t length = dlna::buildBrowseRequest(
+            object_id, offset, batch, request, sizeof(request), all_fields);
+        size_t used = 0;
+        bool oversized = false;
+        int status = 0;
+        if (!length || !fetchHttp(server.control_url, HTTP_METHOD_POST,
+                                  request, length, response,
+                                  kMaximumSoapBytes + 1, used, &oversized, limit < kPageSize, &status)) {
+            // Some older servers only support the wildcard Filter.
+            if (!all_fields && (status == 400 || status == 500)) {
+                all_fields = true;
+                continue;
+            }
+            if (!oversized || batch == 1) break;
+            batch /= 2;
+            ESP_LOGI(kTag, "DLNA response too large, retrying %u entries at %lu",
+                     static_cast<unsigned>(batch), static_cast<unsigned long>(offset));
+            continue;
+        }
+        dlna::BrowseSummary part{};
+        if (!dlna::parseBrowseResponse(response, used, scratch, kMaximumSoapBytes + 1,
+                output + summary.count, batch, part) || part.truncated ||
+                part.number_returned > batch || part.count > part.number_returned) break;
+        summary.total_matches = part.total_matches;
+        summary.number_returned += part.number_returned;
+        summary.count += part.count;
+        if (!part.number_returned || summary.number_returned == limit ||
+            offset + part.number_returned >= part.total_matches) {
+            parsed = true;
+            break;
+        }
+    }
     heap_caps_free(response);
     heap_caps_free(scratch);
     return parsed;
@@ -1026,6 +1065,33 @@ void DlnaService::browse(const char* object_id, uint32_t starting_index,
     const bool okay = fetchBrowse(server, object_id, starting_index, page,
                                   summary);
     if (okay) {
+        // A generic storage folder may contain only photos or videos. Check a
+        // small sample, without recursively walking a NAS just to draw icons.
+        const auto deadline = esp_timer_get_time() + 1500000;
+        dlna::BrowseEntry* probe = nullptr;
+        for (size_t i = 0; i < summary.count && std::strcmp(object_id, "0"); ++i) {
+            auto& folder = page[i];
+            if (!folder.inspect_children || !folder.object_id[0]) continue;
+            if (esp_timer_get_time() >= deadline || uxQueueMessagesWaiting(queue_)) break;
+            if (!probe) probe = static_cast<dlna::BrowseEntry*>(heap_caps_calloc(
+                8, sizeof(dlna::BrowseEntry), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+            dlna::BrowseSummary sample{};
+            if (!probe || !fetchBrowse(server, folder.object_id, 0, probe, sample, 4)) break;
+            for (size_t j = 0; j < sample.count; ++j) {
+                if (probe[j].can_play) { folder.can_play = true; break; }
+            }
+            // Also handle albums split into CD1/CD2 storage folders.
+            for (size_t j = 0; !folder.can_play && j < sample.count; ++j) {
+                if (!probe[j].inspect_children || !probe[j].object_id[0]) continue;
+                if (esp_timer_get_time() >= deadline || uxQueueMessagesWaiting(queue_)) break;
+                dlna::BrowseSummary child{};
+                if (!fetchBrowse(server, probe[j].object_id, 0, probe + 4, child, 4)) break;
+                for (size_t k = 0; k < child.count; ++k) {
+                    if (probe[4 + k].can_play) { folder.can_play = true; break; }
+                }
+            }
+        }
+        heap_caps_free(probe);
         xSemaphoreTake(mutex_, portMAX_DELAY);
         dlna::BrowseEntry* target_entries = web_browser
             ? web_entries_ : entries_;
@@ -1140,7 +1206,7 @@ void DlnaService::buildQueue(const char* container_id,
                  ++index) {
                 const dlna::BrowseEntry& source = page[index];
                 if (source.kind == dlna::EntryKind::Container) {
-                    if (!source.object_id[0]) continue;
+                    if (!source.object_id[0] || (!source.can_play && !source.inspect_children)) continue;
                     bool known = false;
                     for (size_t known_index = 0;
                          known_index < pending_count; ++known_index) {

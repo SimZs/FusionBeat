@@ -371,7 +371,7 @@ bool parseDeviceDescription(const char* xml, size_t length,
 
 size_t buildBrowseRequest(const char* object_id, uint32_t starting_index,
                           uint32_t requested_count, char* destination,
-                          size_t capacity) {
+                          size_t capacity, bool all_fields) {
     if (!object_id || !*object_id || !destination || !capacity) return 0;
     char escaped_id[kObjectIdCapacity * 6]{};
     xmlEscape(object_id, escaped_id, sizeof(escaped_id));
@@ -382,10 +382,13 @@ size_t buildBrowseRequest(const char* object_id, uint32_t starting_index,
         "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\">"
         "<s:Body><u:Browse xmlns:u=\"urn:schemas-upnp-org:service:ContentDirectory:1\">"
         "<ObjectID>%s</ObjectID><BrowseFlag>BrowseDirectChildren</BrowseFlag>"
-        "<Filter>*</Filter><StartingIndex>%lu</StartingIndex>"
+        "<Filter>%s</Filter><StartingIndex>%lu</StartingIndex>"
         "<RequestedCount>%lu</RequestedCount><SortCriteria></SortCriteria>"
         "</u:Browse></s:Body></s:Envelope>",
-        escaped_id, static_cast<unsigned long>(starting_index),
+        escaped_id, all_fields ? "*" :
+            "dc:title,upnp:class,upnp:album,upnp:artist,upnp:albumArtURI,"
+            "res,res@protocolInfo,res@duration,@childCount",
+        static_cast<unsigned long>(starting_index),
         static_cast<unsigned long>(requested_count));
     return written > 0 && static_cast<size_t>(written) < capacity
         ? static_cast<size_t>(written) : 0;
@@ -417,6 +420,7 @@ bool parseBrowseResponse(const char* soap, size_t length, char* scratch,
     const char* didl = scratch;
     const char* didl_end = scratch + std::strlen(scratch);
     const char* cursor = didl;
+    uint32_t scanned = 0;
     while (cursor < didl_end) {
         const char* container = findNoCase(cursor, didl_end, "<container");
         const char* item = findNoCase(cursor, didl_end, "<item");
@@ -436,6 +440,7 @@ bool parseBrowseResponse(const char* soap, size_t length, char* scratch,
             continue;
         }
 
+        ++scanned;
         BrowseEntry& entry = entries[summary.count];
         entry = {};
         entry.kind = is_container ? EntryKind::Container : EntryKind::AudioItem;
@@ -445,7 +450,25 @@ bool parseBrowseResponse(const char* soap, size_t length, char* scratch,
                          sizeof(entry.parent_id));
         extractText(opening_end + 1, close, "title", entry.title);
 
-        if (!is_container) {
+        char media_class[128]{};
+        extractText(opening_end + 1, close, "class", media_class);
+        auto has_class = [&](const char* token) {
+            return findNoCase(media_class, media_class + std::strlen(media_class), token) != nullptr;
+        };
+        if (is_container) {
+            char children[24]{};
+            extractAttribute(open, opening_end, "childCount", children, sizeof(children));
+            if (std::strcmp(children, "0") != 0 && !has_class("photoAlbum") &&
+                !has_class("videoAlbum") && !has_class("videoGenre")) {
+                entry.can_play = has_class("musicAlbum") || has_class("musicArtist") ||
+                                 has_class("musicGenre");
+                entry.inspect_children = !entry.can_play;
+            }
+        } else {
+            if (has_class("imageItem") || has_class("videoItem") || has_class("textItem")) {
+                cursor = block_end;
+                continue;
+            }
             extractText(opening_end + 1, close, "artist", entry.artist);
             extractText(opening_end + 1, close, "album", entry.album);
             extractText(opening_end + 1, close, "albumArtURI",
@@ -468,15 +491,26 @@ bool parseBrowseResponse(const char* soap, size_t length, char* scratch,
                 char protocol[192]{};
                 extractAttribute(resource_open, resource_open_end,
                                  "protocolInfo", protocol, sizeof(protocol));
-                if (!fallback_open) {
+                const auto* start = resource_open_end + 1;
+                const auto* end_protocol = protocol + std::strlen(protocol);
+                const auto* audio = findNoCase(protocol, end_protocol, ":audio/");
+                const bool generic = !protocol[0] || findNoCase(protocol, end_protocol,
+                    ":application/octet-stream:") || findNoCase(protocol, end_protocol, ":*:");
+                const bool http = findNoCase(start, resource_close, "http://") == start ||
+                                  findNoCase(start, resource_close, "https://") == start;
+                if (http && generic && !fallback_open && (has_class("audioItem") ||
+                        findNoCase(start, resource_close, ".mp3") ||
+                        findNoCase(start, resource_close, ".flac") ||
+                        findNoCase(start, resource_close, ".wav") ||
+                        findNoCase(start, resource_close, ".aac"))) {
                     fallback_open = resource_open;
                     fallback_open_end = resource_open_end;
                     fallback_close = resource_close;
                 }
-                if (findNoCase(protocol, protocol + std::strlen(protocol),
-                               "audio/") ||
-                    findNoCase(protocol, protocol + std::strlen(protocol),
-                               "audio")) {
+                if (http && ((audio && !findNoCase(audio, end_protocol, "audio/L16") &&
+                        !findNoCase(audio, end_protocol, "audio/x-ms-wma") &&
+                        !findNoCase(audio, end_protocol, "audio/vnd.dolby")) ||
+                        findNoCase(protocol, end_protocol, ":application/ogg:"))) {
                     fallback_open = resource_open;
                     fallback_open_end = resource_open_end;
                     fallback_close = resource_close;
@@ -505,6 +539,7 @@ bool parseBrowseResponse(const char* soap, size_t length, char* scratch,
                               mime_begin, mime_end);
                 }
             }
+            entry.can_play = entry.resource_url[0] != 0;
             // Image-only and malformed UPnP items are not playable audio.
             if (!entry.resource_url[0]) {
                 cursor = block_end;
@@ -515,7 +550,7 @@ bool parseBrowseResponse(const char* soap, size_t length, char* scratch,
         cursor = block_end;
     }
     if (!summary.number_returned)
-        summary.number_returned = static_cast<uint32_t>(summary.count);
+        summary.number_returned = scanned;
     if (!summary.total_matches)
         summary.total_matches = summary.number_returned;
     return true;

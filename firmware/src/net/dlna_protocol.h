@@ -31,6 +31,8 @@ enum class EntryKind : uint8_t { Container = 0, AudioItem };
 // cross task boundaries without C++ heap ownership or Arduino String objects.
 struct BrowseEntry {
     EntryKind kind = EntryKind::Container;
+    bool can_play = false;
+    bool inspect_children = false;
     char object_id[kObjectIdCapacity]{};
     char parent_id[kObjectIdCapacity]{};
     char title[kTitleCapacity]{};
@@ -74,12 +76,11 @@ bool parseDeviceDescription(const char* xml, size_t length,
 // small or the object id is invalid.
 size_t buildBrowseRequest(const char* object_id, uint32_t starting_index,
                           uint32_t requested_count, char* destination,
-                          size_t capacity);
+                          size_t capacity, bool all_fields = false);
 
 // Decodes the SOAP Result element into caller-owned scratch storage and then
 // parses DIDL-Lite entries into caller-owned records. The scratch buffer may
-// be allocated in PSRAM; 48 KiB is sufficient for the requested page size
-// used by FusionBeat.
+// be allocated in PSRAM; the service retries oversized pages in smaller parts.
 bool parseBrowseResponse(const char* soap, size_t length, char* scratch,
                          size_t scratch_capacity, BrowseEntry* entries,
                          size_t entry_capacity, BrowseSummary& summary);

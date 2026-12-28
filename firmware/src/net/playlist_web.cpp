@@ -2908,8 +2908,8 @@ esp_err_t PlaylistWeb::readDlna(httpd_req_t* request) {
             httpd_resp_sendstr_chunk(request, ",\"artist\":") != ESP_OK ||
             sendJsonString(request, entry.artist) != ESP_OK) return ESP_FAIL;
         const int duration_size = std::snprintf(
-            header, sizeof(header), ",\"durationMs\":%lu}",
-            static_cast<unsigned long>(entry.duration_ms));
+            header, sizeof(header), ",\"canPlay\":%s,\"durationMs\":%lu}",
+            entry.can_play ? "true" : "false", static_cast<unsigned long>(entry.duration_ms));
         if (duration_size <= 0 ||
             static_cast<size_t>(duration_size) >= sizeof(header) ||
             httpd_resp_send_chunk(request, header, duration_size) != ESP_OK)
